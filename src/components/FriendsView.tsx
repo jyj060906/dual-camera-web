@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth";
 import {
   acceptFriendRequest,
   approveFollower,
+  friendLinks,
   listFollowers,
   listFollowing,
   listFriendRequests,
@@ -14,7 +15,9 @@ import {
   removeFriendship,
   REQUESTS_CHANGED,
   searchProfiles,
+  sendFriendRequest,
   unfollowUser,
+  type FriendLink,
   type Person,
   type Status,
 } from "@/lib/social";
@@ -253,18 +256,74 @@ function Search({ me }: { me: string }) {
   const [results, setResults] = useState<Person[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [links, setLinks] = useState<Map<string, FriendLink>>(new Map());
+  const [acting, setActing] = useState<string | null>(null);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      setResults(await searchProfiles(term, me));
+      const [found, l] = await Promise.all([searchProfiles(term, me), friendLinks(me)]);
+      setResults(found);
+      setLinks(l);
     } catch (err) {
       setError(err instanceof Error ? err.message : "찾지 못했어요.");
     } finally {
       setBusy(false);
     }
+  }
+
+  // 검색 결과 줄의 친구 버튼. 처리가 끝나면 그 줄의 관계만 바꿔 보여 준다.
+  async function change(id: string, fn: () => Promise<unknown>, next: FriendLink | null) {
+    setActing(id);
+    setError(null);
+    try {
+      await fn();
+      setLinks((cur) => {
+        const m = new Map(cur);
+        if (next) m.set(id, next);
+        else m.delete(id);
+        return m;
+      });
+      window.dispatchEvent(new Event(REQUESTS_CHANGED));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "문제가 생겼어요.");
+    } finally {
+      setActing(null);
+    }
+  }
+
+  function friendButton(p: Person) {
+    const l = links.get(p.id);
+    const off = acting === p.id;
+    if (!l) {
+      return (
+        <button disabled={off} className={smallPrimary} onClick={() => change(p.id, () => sendFriendRequest(me, p.id), { status: "pending", outgoing: true })}>
+          친구 추가
+        </button>
+      );
+    }
+    if (l.status === "accepted") {
+      return <span className={`${small} text-zinc-600`}>친구</span>;
+    }
+    if (l.outgoing) {
+      return (
+        <button
+          disabled={off}
+          className={small}
+          aria-label="요청 보냄 (누르면 요청 취소)"
+          onClick={() => change(p.id, () => removeFriendship(me, p.id), null)}
+        >
+          요청 보냄
+        </button>
+      );
+    }
+    return (
+      <button disabled={off} className={smallPrimary} onClick={() => change(p.id, () => acceptFriendRequest(me, p.id), { status: "accepted", outgoing: false })}>
+        요청 수락
+      </button>
+    );
   }
 
   return (
@@ -293,6 +352,7 @@ function Search({ me }: { me: string }) {
         <ul className="divide-y rounded-xl border px-3">
           {results.map((p) => (
             <PersonRow key={p.id} person={p}>
+              {friendButton(p)}
               <Link href={`/u/${p.username}`} className={small}>
                 프로필
               </Link>

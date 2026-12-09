@@ -106,6 +106,21 @@ export async function removeFriendship(me: string, other: string) {
   if (res.error) throw new Error(res.error.message);
 }
 
+// 내가 속한 모든 친구 행을 상대 id 기준으로 모은다(검색 결과에 관계를 보여 줄 때 쓴다).
+export type FriendLink = { status: Status; outgoing: boolean };
+export async function friendLinks(me: string): Promise<Map<string, FriendLink>> {
+  const res = await getSupabase()
+    .from("friendships")
+    .select("requester, addressee, status")
+    .or(`requester.eq.${me},addressee.eq.${me}`);
+  const map = new Map<string, FriendLink>();
+  for (const r of must(res) as Friendship[]) {
+    const outgoing = r.requester === me;
+    map.set(outgoing ? r.addressee : r.requester, { status: r.status, outgoing });
+  }
+  return map;
+}
+
 export async function listFriends(me: string): Promise<Person[]> {
   const res = await getSupabase()
     .from("friendships")
