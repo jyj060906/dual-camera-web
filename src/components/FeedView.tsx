@@ -93,11 +93,6 @@ function Inner() {
   const editing = draft !== null;
   const list = draft ?? posts;
   const changed = editing && draft.some((p, i) => p.id !== posts[i]?.id);
-
-  function startEdit() {
-    setDraft(posts);
-    setSelected(null);
-    setSaveError(null);
   }
   function cancelEdit() {
     setDraft(null);
@@ -194,11 +189,6 @@ function Inner() {
               {m.label}
             </button>
           ))}
-          {posts.length > 1 && (
-            <button onClick={startEdit} className="flex-1 border-l text-sm font-medium">
-              순서 정리
-            </button>
-          )}
         </div>
       )}
 
