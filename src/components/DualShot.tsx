@@ -1077,7 +1077,7 @@ export default function DualShot() {
       )}
 
       {editing && (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3 pb-16">
           {/* 사진을 위에 고정해 두고, 아이콘 탭은 사진 위에 얹어 사진이 작아지지 않게 한다. */}
           <div className="sticky top-0 z-20 -mx-4 bg-background px-4 pb-2 pt-2 shadow-sm">
             <div className="relative mx-auto w-[min(100%,calc(46dvh*0.75))]">
@@ -1305,22 +1305,24 @@ export default function DualShot() {
             </div>
           </div>
 
-          {/* 편집 도구 탭: 미리보기 바로 아래에 이름과 아이콘을 함께 보여 준다. 선택된 탭은 위쪽 굵은 선과 선택 색으로 표시한다. */}
-          <div role="tablist" aria-label="편집 도구" className="flex border-y">
-            {TABS.map((t) => (
-              <button
-                key={t.id}
-                role="tab"
-                aria-selected={tab === t.id}
-                onClick={() => setTab(t.id)}
-                className={`flex h-14 flex-1 flex-col items-center justify-center gap-1 text-xs ${
-                  tab === t.id ? "bg-sel font-bold text-sel-ink shadow-[inset_0_3px_0_var(--foreground)]" : "text-gray-off"
-                }`}
-              >
-                <t.Icon className="h-5 w-5" />
-                {t.label}
-              </button>
-            ))}
+          {/* 편집 도구 탭: 화면 아래(하단 메뉴 바로 위)에 고정한다. 선택된 탭은 위쪽 굵은 선과 선택 색으로 표시한다. */}
+          <div className="fixed inset-x-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 border-t bg-background">
+            <div role="tablist" aria-label="편집 도구" className="mx-auto flex max-w-xl">
+              {TABS.map((t) => (
+                <button
+                  key={t.id}
+                  role="tab"
+                  aria-selected={tab === t.id}
+                  onClick={() => setTab(t.id)}
+                  className={`flex h-14 flex-1 flex-col items-center justify-center gap-1 text-xs ${
+                    tab === t.id ? "bg-sel font-bold text-sel-ink shadow-[inset_0_3px_0_var(--foreground)]" : "text-gray-off"
+                  }`}
+                >
+                  <t.Icon className="h-5 w-5" />
+                  {t.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {tab === "layout" && (
