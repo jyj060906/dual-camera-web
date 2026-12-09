@@ -220,6 +220,34 @@ export default function DualShot() {
   // 방향별 배율(0.5~2). 기본은 1배.
   const [zoomMap, setZoomMap] = useState<Partial<Record<Facing, number>>>({});
 
+  // 3×3 구도선(기본 켜짐). 선택은 브라우저에 저장된다.
+  const guideOn = useSyncExternalStore(
+    (cb) => {
+      window.addEventListener("storage", cb);
+      window.addEventListener("ac-guide-changed", cb);
+      return () => {
+        window.removeEventListener("storage", cb);
+        window.removeEventListener("ac-guide-changed", cb);
+      };
+    },
+    () => {
+      try {
+        return localStorage.getItem("ac-guide") !== "off";
+      } catch {
+        return true;
+      }
+    },
+    () => true,
+  );
+  function toggleGuide() {
+    try {
+      localStorage.setItem("ac-guide", guideOn ? "off" : "on");
+    } catch {
+      // 저장이 막힌 브라우저에서는 바뀌지 않는다.
+    }
+    window.dispatchEvent(new Event("ac-guide-changed"));
+  }
+
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   // 지금 미리보기에 붙어 있는 카메라가 어느 사진용인지. 카메라를 바꾸는 중에는 null이다.
@@ -963,43 +991,54 @@ export default function DualShot() {
               className="h-full w-full object-cover"
               style={{ transform: `${facing === "user" ? "scaleX(-1) " : ""}scale(${digital})` }}
             />
+            {/* 3×3 구도선: 미리보기 위에만 겹쳐 그리는 화면 요소라서, 찍은 사진·편집·게시물에는 들어가지 않는다. */}
+            {guideOn && (
+              <div
+                aria-hidden="true"
+                data-capture-guide="3x3"
+                className="pointer-events-none absolute inset-0 z-[5]"
+                style={{
+                  backgroundImage:
+                    "linear-gradient(90deg,transparent calc(33.33% - .5px),rgba(255,255,255,.35) calc(33.33% - .5px) calc(33.33% + .5px),transparent calc(33.33% + .5px) calc(66.66% - .5px),rgba(255,255,255,.35) calc(66.66% - .5px) calc(66.66% + .5px),transparent calc(66.66% + .5px)),linear-gradient(180deg,transparent calc(33.33% - .5px),rgba(255,255,255,.35) calc(33.33% - .5px) calc(33.33% + .5px),transparent calc(33.33% + .5px) calc(66.66% - .5px),rgba(255,255,255,.35) calc(66.66% - .5px) calc(66.66% + .5px),transparent calc(66.66% + .5px))",
+                }}
+              />
+            )}
+            <button
+              type="button"
+              onClick={toggleGuide}
+              aria-pressed={guideOn}
+              aria-label={guideOn ? "격자 끄기" : "격자 켜기"}
+              className={`absolute bottom-3 right-3 z-20 flex h-11 w-11 items-center justify-center rounded-full border border-white ${guideOn ? "bg-white text-black" : "bg-black/55 text-white"}`}
+            >
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                <rect x="4" y="4" width="16" height="16" />
+                <path d="M9.33 4v16M14.67 4v16M4 9.33h16M4 14.67h16" />
+                {!guideOn && <path d="M3 21L21 3" strokeWidth="2.6" />}
+              </svg>
+            </button>
+            {/* 이 기기가 줄 수 있는 배율만 보인다. 선택한 배율은 미리보기와 찍힌 사진에 똑같이 적용된다. */}
+            {zoomChoices(wide).length > 1 && (
+              <div role="group" aria-label="배율" className="absolute inset-x-0 bottom-3 z-20 flex justify-center gap-2">
+                {zoomChoices(wide).map((z) => {
+                  const on = Math.abs(zoom - z) < 0.05;
+                  return (
+                    <button
+                      key={z}
+                      type="button"
+                      onClick={() => setZoom(z)}
+                      aria-pressed={on}
+                      aria-label={`${z}배`}
+                      className={`h-11 min-w-11 rounded-full border border-white px-2 text-sm font-bold ${on ? "bg-white text-black" : "bg-black/55 text-white"}`}
+                    >
+                      {z}×
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
           <CameraHelp inApp={inApp} problem={cameraErr} onRetry={() => setRetryCount((n) => n + 1)} />
           {error && <p className="text-sm text-red-500">{error}</p>}
-          {/* 광각을 지원하는 카메라에서만 보인다. 지원하지 않으면 통째로 숨긴다. */}
-          {wide && (
-            <div className="flex flex-col gap-2 text-sm" role="group" aria-label="광각·배율">
-              <div className="flex items-center gap-2">
-                {zoomChoices(wide).map((z) => (
-                  <button
-                    key={z}
-                    onClick={() => setZoom(z)}
-                    aria-pressed={Math.abs(zoom - z) < 0.05}
-                    className={`h-11 min-w-14 flex-1 border px-3 ${
-                      Math.abs(zoom - z) < 0.05 ? "border-pink-500 bg-pink-50 text-pink-600" : ""
-                    }`}
-                  >
-                    {z < 1 ? `${z}× 광각` : `${z}×`}
-                  </button>
-                ))}
-              </div>
-              {wide.kind === "zoom" && (
-                <label className="flex items-center gap-3">
-                  <input
-                    type="range"
-                    min={Math.min(wide.min, 1)}
-                    max={wide.max}
-                    step={0.05}
-                    value={zoom}
-                    aria-label="배율"
-                    onChange={(e) => setZoom(Number(e.target.value))}
-                    className="flex-1"
-                  />
-                  <span className="w-12 text-right tabular-nums">{zoom.toFixed(1)}×</span>
-                </label>
-              )}
-            </div>
-          )}
           <button
             onClick={capture}
             className="rounded-none bg-pink-500 py-3 font-medium text-background"
@@ -1300,7 +1339,7 @@ export default function DualShot() {
                     onClick={() => setComposition(c.id)}
                     aria-pressed={composition === c.id}
                     className={`border px-3 py-1 ${
-                      composition === c.id ? "border-pink-500 bg-pink-50 text-pink-600" : ""
+                      composition === c.id ? "border-pink-500 bg-sel text-sel-ink" : ""
                     }`}
                   >
                     {c.label}
@@ -1333,7 +1372,7 @@ export default function DualShot() {
                     setSmallAspect(f.aspect); // 모양을 고르면 그 모양의 기본 비율로 돌아간다
                   }}
                   className={`rounded-none border px-3 py-1 ${
-                    frame === f.id ? "border-pink-500 bg-pink-50 text-pink-600" : ""
+                    frame === f.id ? "border-pink-500 bg-sel text-sel-ink" : ""
                   }`}
                 >
                   {f.label}
@@ -1346,7 +1385,7 @@ export default function DualShot() {
                 onClick={() => setBorder((b) => ({ ...b, on: !b.on }))}
                 aria-pressed={border.on}
                 className={`rounded-lg border py-1 ${
-                  border.on ? "border-pink-500 bg-pink-50 text-pink-600" : ""
+                  border.on ? "border-pink-500 bg-sel text-sel-ink" : ""
                 }`}
               >
                 띠지(흰 테두리) {border.on ? "끄기" : "켜기"}
@@ -1414,7 +1453,7 @@ export default function DualShot() {
                     key={sl}
                     onClick={() => setEditSlot(sl)}
                     className={`flex-1 rounded-lg border py-1 ${
-                      editSlot === sl ? "border-pink-500 bg-pink-50 text-pink-600" : ""
+                      editSlot === sl ? "border-pink-500 bg-sel text-sel-ink" : ""
                     }`}
                   >
                     {SLOT_LABEL[sl]} 보정
@@ -1428,7 +1467,7 @@ export default function DualShot() {
                     onClick={() => setFilters((p) => ({ ...p, [editSlot]: f.id }))}
                     className={`shrink-0 whitespace-nowrap rounded-none border px-3 py-1 ${
                       filters[editSlot] === f.id
-                        ? "border-pink-500 bg-pink-50 text-pink-600"
+                        ? "border-pink-500 bg-sel text-sel-ink"
                         : ""
                     }`}
                   >
@@ -1443,7 +1482,7 @@ export default function DualShot() {
                     onClick={() => toggleTexture(t.id)}
                     className={`shrink-0 whitespace-nowrap rounded-none border px-3 py-1 ${
                       textures[editSlot].includes(t.id)
-                        ? "border-pink-500 bg-pink-50 text-pink-600"
+                        ? "border-pink-500 bg-sel text-sel-ink"
                         : ""
                     }`}
                   >
@@ -1523,7 +1562,7 @@ export default function DualShot() {
                       onClick={() => setSelectedText((cur) => (cur === t.id ? null : t.id))}
                       className={`max-w-28 shrink-0 truncate rounded-none border px-3 py-1 ${
                         selectedText === t.id
-                          ? "border-pink-500 bg-pink-50 text-pink-600"
+                          ? "border-pink-500 bg-sel text-sel-ink"
                           : ""
                       }`}
                     >
@@ -1564,7 +1603,7 @@ export default function DualShot() {
                         onClick={() => updateText(selectedText!, { font: f.id })}
                         className={`shrink-0 whitespace-nowrap rounded-none border px-3 py-1 ${
                           texts.find((t) => t.id === selectedText)!.font === f.id
-                            ? "border-pink-500 bg-pink-50 text-pink-600"
+                            ? "border-pink-500 bg-sel text-sel-ink"
                             : ""
                         }`}
                         style={{ fontFamily: fontCss(f.id) }}
@@ -1724,7 +1763,7 @@ export default function DualShot() {
                     key={f}
                     onClick={() => setFormat(f)}
                     className={`rounded-none border px-3 py-1 uppercase ${
-                      format === f ? "border-pink-500 bg-pink-50 text-pink-600" : ""
+                      format === f ? "border-pink-500 bg-sel text-sel-ink" : ""
                     }`}
                   >
                     {f}
