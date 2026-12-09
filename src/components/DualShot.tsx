@@ -1113,8 +1113,8 @@ export default function DualShot() {
       {editing && (
         <div className="flex flex-col gap-3 pb-16">
           {/* 사진을 위에 고정해 두고, 아이콘 탭은 사진 위에 얹어 사진이 작아지지 않게 한다. */}
-          <div className="sticky top-0 z-20 -mx-4 bg-background px-4 pb-2 pt-2 shadow-sm">
-            <div className="mx-auto mb-1 flex max-w-xl items-center justify-between">
+          <div className="sticky top-0 z-20 -mx-4 -mt-6 bg-background pb-2">
+            <div className="mx-auto mb-2 flex h-14 max-w-xl items-center justify-between border-b px-4">
               <button
                 type="button"
                 onClick={() => {
@@ -1130,7 +1130,7 @@ export default function DualShot() {
                 onClick={() => setTab("save")}
                 className={`h-10 px-5 text-[15px] font-extrabold ${tab === "save" ? "bg-sel text-sel-ink ring-1 ring-foreground" : "bg-foreground text-background"}`}
               >
-                저장·게시
+                게시
               </button>
             </div>
             <div className="relative mx-auto w-[min(100%,calc(46dvh*0.75))]">
@@ -1451,7 +1451,7 @@ export default function DualShot() {
               ))}
             </div>
 
-            <div className="flex flex-col gap-2 rounded-xl border p-3 text-sm">
+            <div className="flex flex-col gap-3 text-sm">
               <button
                 onClick={() => setBorder((b) => ({ ...b, on: !b.on }))}
                 aria-pressed={border.on}
@@ -1517,7 +1517,7 @@ export default function DualShot() {
           )}
 
           {tab === "filter" && (
-            <div className="flex flex-col gap-2 rounded-xl border p-3 text-sm">
+            <div className="flex flex-col gap-3 text-sm">
               <div className="flex gap-2">
                 {(["big", "small"] as Slot[]).map((sl) => (
                   <button
@@ -1531,25 +1531,34 @@ export default function DualShot() {
                   </button>
                 ))}
               </div>
-              <div className="hscroll -mx-3 flex gap-2 px-3 pb-1">
-                {FILTERS.map((f) => (
-                  <button
-                    key={f.id}
-                    onClick={() => setFilters((p) => ({ ...p, [editSlot]: f.id }))}
-                    aria-pressed={filters[editSlot] === f.id}
-                    className={`h-11 shrink-0 whitespace-nowrap rounded-none border px-4 ${
-                      filters[editSlot] === f.id ? "border-pink-500 bg-sel text-sel-ink" : ""
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
+              <div className="hscroll flex gap-2.5 pb-1">
+                {FILTERS.map((f) => {
+                  const on = filters[editSlot] === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      onClick={() => setFilters((p) => ({ ...p, [editSlot]: f.id }))}
+                      aria-pressed={on}
+                      className="flex w-14 shrink-0 flex-col items-center gap-[5px] border-0 text-xs"
+                      style={{ color: on ? "var(--foreground)" : "var(--gray-text)" }}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={photos[editSlot]!}
+                        alt=""
+                        className="block h-[52px] w-[52px] object-cover"
+                        style={{ filter: f.effect || undefined, border: on ? "3px solid var(--foreground)" : "1px solid var(--gray-line)" }}
+                      />
+                      {f.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
 
           {tab === "adjust" && (
-            <div className="flex flex-col gap-2 rounded-xl border p-3 text-sm">
+            <div className="flex flex-col gap-3 text-sm">
               <div className="flex gap-2">
                 {(["big", "small"] as Slot[]).map((sl) => (
                   <button
@@ -1597,7 +1606,7 @@ export default function DualShot() {
           )}
 
           {tab === "size" && (
-            <div className="flex flex-col gap-2 rounded-xl border p-3 text-sm">
+            <div className="flex flex-col gap-3 text-sm">
               <div className="flex gap-2">
                 {(["big", "small"] as Slot[]).map((sl) => (
                   <button
@@ -1638,7 +1647,7 @@ export default function DualShot() {
           )}
 
           {tab === "crop" && (
-            <div className="flex flex-col gap-2 rounded-xl border p-3 text-sm">
+            <div className="flex flex-col gap-3 text-sm">
               <div className="flex gap-2">
                 {(["big", "small"] as Slot[]).map((sl) => (
                   <button
@@ -1684,7 +1693,7 @@ export default function DualShot() {
           )}
 
           {tab === "text" && (
-            <div className="flex flex-col gap-2 rounded-xl border p-3 text-sm">
+            <div className="flex flex-col gap-3 text-sm">
               <button
                 onClick={() => addText()}
                 className="rounded-lg border border-pink-500 py-1 text-pink-600"
@@ -1911,7 +1920,7 @@ export default function DualShot() {
           )}
 
           {tab === "save" && (
-            <div className="flex flex-col gap-2 rounded-xl border p-3 text-sm">
+            <div className="flex flex-col gap-3 text-sm">
               <div className="flex items-center gap-2">
                 <span className="w-16">저장 형식</span>
                 {(["jpg", "png"] as const).map((f) => (
