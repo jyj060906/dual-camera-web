@@ -37,7 +37,7 @@ html[data-theme="dark"] {
   --color-sel: var(--sel-bg);
   --color-sel-ink: var(--sel-ink);
   --color-gray-off: var(--gray-off);
-  --font-sans: var(--font-noto-sans-kr), sans-serif;
+  --font-sans: var(--font-anton), var(--font-noto-sans-kr), sans-serif;
   --font-mono: var(--font-geist-mono);
 }
 
@@ -80,7 +80,7 @@ html[data-theme="dark"] {
   body {
     background: var(--background);
     color: var(--foreground);
-    font-family: var(--font-noto-sans-kr), sans-serif;
+    font-family: var(--font-anton), var(--font-noto-sans-kr), sans-serif;
   }
 }
 

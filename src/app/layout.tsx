@@ -25,7 +25,7 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-// 화면 기본 글꼴(시안과 같은 조합): 본문은 Noto Sans KR, 번호·큰 숫자는 Anton(아래).
+// 화면 기본 글꼴: 영문·숫자는 Anton, 한글은 Noto Sans KR(Anton에 없는 글자는 Noto Sans KR로 넘어간다).
 // 텍스트 글꼴 선택에서도 쓰이므로 변수 이름은 그대로 둔다.
 const notoSansKr = Noto_Sans_KR({
   variable: "--font-noto-sans-kr",
@@ -47,7 +47,6 @@ const anton = Anton({
   variable: "--font-anton",
   weight: "400",
   subsets: ["latin"],
-  preload: false,
 });
 const bebasNeue = Bebas_Neue({
   variable: "--font-bebas-neue",
