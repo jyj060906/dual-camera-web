@@ -156,7 +156,7 @@ const RING = 0.07;
 const STAGE_PCT = 100 / (1 + 2 * RING); // 보이는 편집 영역 대비 사진 틀의 크기(%)
 const STAGE_OFFSET_PCT = (RING / (1 + 2 * RING)) * 100; // 사진 틀의 왼쪽·위 위치(%)
 
-// 탭은 아이콘으로 보여 주고, 이름은 aria-label과 길게 눌렀을 때의 툴팁으로 남긴다.
+// 편집 도구 탭(아이콘 + 이름).
 const TABS = [
   { id: "layout", label: "배치", Icon: LayoutIcon },
   { id: "adjust", label: "보정", Icon: AdjustIcon },
@@ -1302,30 +1302,25 @@ export default function DualShot() {
               )}
               </div>
 
-              <div
-                role="tablist"
-                aria-orientation="vertical"
-                className="absolute right-2 top-2 z-10 flex flex-col gap-1 rounded-xl bg-black/35 p-1 backdrop-blur-sm"
-              >
-                {TABS.map((t) => (
-                  <button
-                    key={t.id}
-                    role="tab"
-                    aria-selected={tab === t.id}
-                    aria-label={t.label}
-                    title={t.label}
-                    onClick={() => setTab(t.id)}
-                    className={`flex h-9 w-9 items-center justify-center rounded-lg ${
-                      tab === t.id
-                        ? "bg-white text-pink-600 shadow-sm"
-                        : "text-white/85"
-                    }`}
-                  >
-                    <t.Icon className="h-5 w-5" />
-                  </button>
-                ))}
-              </div>
             </div>
+          </div>
+
+          {/* 편집 도구 탭: 미리보기 바로 아래에 이름과 아이콘을 함께 보여 준다. 선택된 탭은 위쪽 굵은 선과 선택 색으로 표시한다. */}
+          <div role="tablist" aria-label="편집 도구" className="flex border-y">
+            {TABS.map((t) => (
+              <button
+                key={t.id}
+                role="tab"
+                aria-selected={tab === t.id}
+                onClick={() => setTab(t.id)}
+                className={`flex h-14 flex-1 flex-col items-center justify-center gap-1 text-xs ${
+                  tab === t.id ? "bg-sel font-bold text-sel-ink shadow-[inset_0_3px_0_var(--foreground)]" : "text-gray-off"
+                }`}
+              >
+                <t.Icon className="h-5 w-5" />
+                {t.label}
+              </button>
+            ))}
           </div>
 
           {tab === "layout" && (
