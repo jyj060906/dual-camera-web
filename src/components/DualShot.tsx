@@ -1105,29 +1105,32 @@ export default function DualShot() {
       )}
 
       {editing && (
-        <div className="flex flex-col gap-3 pb-16">
-          {/* 사진을 위에 고정해 두고, 아이콘 탭은 사진 위에 얹어 사진이 작아지지 않게 한다. */}
-          <div className="sticky top-0 z-20 -mx-4 -mt-6 bg-background">
-            <div className="mx-auto flex h-14 max-w-xl items-center justify-between border-b px-4">
+        <div className="fixed inset-0 z-10 flex flex-col bg-background">
+          {/* 화면 전체를 쓴다: 위에 머리글, 그 아래 사진, 맨 아래에 도구 패널과 도구 탭. 남는 높이는 머리글 칸이 가져간다. */}
+          <div className="flex min-h-0 flex-1 flex-col [container-type:size]">
+            <div className="flex min-h-16 flex-1 items-center border-b">
+            <div className="mx-auto flex h-16 w-full max-w-xl items-center justify-between px-4">
               <button
                 type="button"
                 onClick={() => {
                   retake("big");
                   retake("small");
                 }}
-                className="flex min-h-11 items-center gap-1 text-[15px] font-bold"
+                className="flex min-h-11 items-center gap-1 text-base font-bold"
               >
                 <span aria-hidden>‹</span> 다시 찍기
               </button>
               <button
                 type="button"
                 onClick={() => setTab("save")}
-                className={`h-10 px-5 text-[15px] font-extrabold ${tab === "save" ? "bg-sel text-sel-ink ring-1 ring-foreground" : "bg-foreground text-background"}`}
+                className={`h-11 px-6 text-base font-extrabold ${tab === "save" ? "bg-sel text-sel-ink ring-1 ring-foreground" : "bg-foreground text-background"}`}
               >
                 게시
               </button>
             </div>
-            <div className="relative w-full">
+            </div>
+            {/* 사진은 화면 폭에 꽉 차게(3:4). 남는 높이는 위쪽 머리글 칸이 가져간다. */}
+            <div className="relative mx-auto flex-none" style={{ height: "min(133.333cqw, calc(100cqh - 4rem))", aspectRatio: "3 / 4" }}>
               {/* 편집 영역. 사진 틀(잘라내기 영역)은 고정이고, 틀 바깥의 빈 테두리를 밀거나
                   휠로 스크롤하면 사진이 틀 아래에서 움직인다. 사진·조절점·글자를 만지면 편집이다. */}
               <div
@@ -1356,26 +1359,7 @@ export default function DualShot() {
             </div>
           </div>
 
-          {/* 편집 도구 탭: 화면 아래(하단 메뉴 바로 위)에 고정한다. 선택된 탭은 위쪽 굵은 선과 선택 색으로 표시한다. */}
-          <div className="fixed inset-x-0 bottom-0 z-10 border-t bg-background pb-[env(safe-area-inset-bottom)]">
-            <div role="tablist" aria-label="편집 도구" className="mx-auto flex max-w-xl">
-              {TABS.map((t) => (
-                <button
-                  key={t.id}
-                  role="tab"
-                  aria-selected={tab === t.id}
-                  onClick={() => setTab(t.id)}
-                  className={`flex h-14 flex-1 flex-col items-center justify-center gap-1 text-xs ${
-                    tab === t.id ? "bg-sel font-bold text-sel-ink shadow-[inset_0_3px_0_var(--foreground)]" : "text-gray-off"
-                  }`}
-                >
-                  <t.Icon className="h-5 w-5" />
-                  {t.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
+          <div className="max-h-[36dvh] flex-none overflow-y-auto border-t px-4 py-3">
           {tab === "layout" && (
             <div className="flex flex-col gap-3">
               <div className="flex items-center gap-2.5">
@@ -1858,6 +1842,27 @@ export default function DualShot() {
               <PublishPanel makeImage={() => renderBlob("image/jpeg")} />
             </div>
           )}
+          </div>
+
+          {/* 편집 도구 탭: 화면 아래(하단 메뉴 바로 위)에 고정한다. 선택된 탭은 위쪽 굵은 선과 선택 색으로 표시한다. */}
+          <div className="flex-none border-t bg-background pb-[env(safe-area-inset-bottom)]">
+            <div role="tablist" aria-label="편집 도구" className="mx-auto flex max-w-xl">
+              {TABS.map((t) => (
+                <button
+                  key={t.id}
+                  role="tab"
+                  aria-selected={tab === t.id}
+                  onClick={() => setTab(t.id)}
+                  className={`flex h-14 flex-1 flex-col items-center justify-center gap-1 text-xs ${
+                    tab === t.id ? "bg-sel font-bold text-sel-ink shadow-[inset_0_3px_0_var(--foreground)]" : "text-gray-off"
+                  }`}
+                >
+                  <t.Icon className="h-5 w-5" />
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       )}
     </section>
