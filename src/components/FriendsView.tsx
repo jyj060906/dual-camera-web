@@ -17,267 +17,227 @@ import {
 } from "@/lib/social";
 import Avatar, { displayName } from "./Avatar";
 import RequireLogin from "./RequireLogin";
-import Tabs from "./Tabs";
 
-type TabId = "friends" | "requests";
-
-const TABS: { id: TabId; label: string }[] = [
-  { id: "friends", label: "친구" },
-  { id: "requests", label: "요청" },
-];
+// 친구 화면(시안 그대로): 아이디로 찾기 → 입력하면 바로 검색 결과, 비어 있으면 받은 요청과 내 친구.
+// 친구 끊기·보낸 요청 취소는 그 사람의 프로필 화면에서 한다.
 
 function PersonRow({ person, children }: { person: Person; children?: React.ReactNode }) {
   return (
-    <li className="flex items-center gap-3 py-2">
+    <li className="flex items-center gap-3 border-b py-2.5" style={{ borderColor: "var(--gray-line)" }}>
       <Link href={`/u/${person.username}`} className="flex min-w-0 flex-1 items-center gap-3">
-        <Avatar person={person} size={40} />
-        <span className="min-w-0">
-          <span className="block truncate text-sm font-medium">{displayName(person)}</span>
-          <span className="block truncate text-xs text-zinc-500">@{person.username}</span>
+        <Avatar person={person} size={44} />
+        <span className="min-w-0 leading-[1.3]">
+          <span className="block truncate text-[15px] font-bold">{displayName(person)}</span>
+          <span className="block truncate text-xs" style={{ color: "var(--gray-text)" }}>
+            @{person.username}
+          </span>
         </span>
       </Link>
-      <div className="flex shrink-0 gap-1">{children}</div>
+      {children}
     </li>
   );
 }
 
-const small = "rounded-none border px-3 py-1 text-xs disabled:opacity-50";
-const smallPrimary = "rounded-none bg-pink-500 px-3 py-1 text-xs font-medium text-background disabled:opacity-50";
+const btn = "h-10 flex-none border px-3.5 text-sm font-bold disabled:opacity-50";
+const btnFill = `${btn} bg-foreground text-background`;
+const btnLine = `${btn} bg-transparent`;
+const Heading = ({ children }: { children: React.ReactNode }) => (
+  <h2 className="mb-1 mt-6 text-[13px] font-extrabold">{children}</h2>
+);
+const Note = ({ text }: { text: string }) => (
+  <p className="py-3 text-sm" style={{ color: "var(--gray-text)" }}>
+    {text}
+  </p>
+);
+const ErrorText = ({ text }: { text: string | null }) =>
+  text ? (
+    <p role="alert" className="pt-2 text-sm text-red-500">
+      {text}
+    </p>
+  ) : null;
 
-// 목록을 불러와 보여 주는 공통 틀. reload()를 부르면 다시 불러온다.
-function useList<T>(load: () => Promise<T>, deps: unknown[]) {
-  const [data, setData] = useState<T | null>(null);
+function Inner({ me, username }: { me: string; username: string | null }) {
+  const [term, setTerm] = useState("");
+  const clean = term.trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
+  const [results, setResults] = useState<Person[] | null>(null);
+  const [links, setLinks] = useState<Map<string, FriendLink>>(new Map());
+  const [friends, setFriends] = useState<Person[] | null>(null);
+  const [incoming, setIncoming] = useState<Person[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [acting, setActing] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
-  const [busy, setBusy] = useState(false);
 
+  // 받은 요청과 내 친구 목록
   useEffect(() => {
     let cancelled = false;
-    load()
-      .then((d) => !cancelled && setData(d))
+    Promise.all([listFriends(me), listFriendRequests(me)])
+      .then(([f, r]) => {
+        if (cancelled) return;
+        setFriends(f);
+        setIncoming(r.incoming);
+      })
       .catch((e) => !cancelled && setError(e instanceof Error ? e.message : "불러오지 못했어요."));
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...deps, version]);
+  }, [me, version]);
 
-  async function act(fn: () => Promise<unknown>) {
-    setBusy(true);
-    setError(null);
-    try {
-      await fn();
-      setVersion((v) => v + 1);
-      window.dispatchEvent(new Event(REQUESTS_CHANGED)); // 홈의 알림 점이 바로 줄어든다
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "문제가 생겼어요.");
-    } finally {
-      setBusy(false);
-    }
-  }
-  return { data, error, busy, act };
-}
+  // 입력하는 대로 아이디로 찾는다(잠깐 멈추면 검색).
+  useEffect(() => {
+    if (!clean) return;
+    let cancelled = false;
+    const t = setTimeout(() => {
+      Promise.all([searchProfiles(clean, me), friendLinks(me)])
+        .then(([found, l]) => {
+          if (cancelled) return;
+          setResults(found);
+          setLinks(l);
+        })
+        .catch((e) => !cancelled && setError(e instanceof Error ? e.message : "찾지 못했어요."));
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [clean, me]);
 
-const Empty = ({ text }: { text: string }) => <p className="py-6 text-center text-sm text-zinc-400">{text}</p>;
-const Loading = () => <p className="py-6 text-center text-sm text-zinc-400">불러오는 중...</p>;
-const ErrorText = ({ text }: { text: string | null }) =>
-  text ? <p className="text-sm text-red-500">{text}</p> : null;
-
-function FriendsTab({ me }: { me: string }) {
-  const { data, error, busy, act } = useList(() => listFriends(me), [me]);
-  if (!data) return error ? <ErrorText text={error} /> : <Loading />;
-  return (
-    <>
-      <ErrorText text={error} />
-      {data.length === 0 ? (
-        <div className="flex flex-col items-center gap-3 py-8 text-sm">
-          <p>아직 친구가 없어요</p>
-          <button
-            onClick={() => {
-              const input = document.getElementById("friend-search");
-              input?.scrollIntoView({ block: "center" });
-              input?.focus();
-            }}
-            className="h-11 bg-foreground px-5 text-background"
-          >
-            친구 찾기
-          </button>
-        </div>
-      ) : (
-        <ul className="divide-y">
-          {data.map((p) => (
-            <PersonRow key={p.id} person={p}>
-              <button
-                disabled={busy}
-                className={small}
-                onClick={() => confirm(`${displayName(p)}님과 친구를 끊을까요?`) && act(() => removeFriendship(me, p.id))}
-              >
-                끊기
-              </button>
-            </PersonRow>
-          ))}
-        </ul>
-      )}
-    </>
-  );
-}
-
-function RequestsTab({ me }: { me: string }) {
-  const { data, error, busy, act } = useList(() => listFriendRequests(me), [me]);
-  if (!data) return error ? <ErrorText text={error} /> : <Loading />;
-  const { incoming, outgoing } = data;
-
-  return (
-    <div className="flex flex-col gap-4">
-      <ErrorText text={error} />
-      {incoming.length + outgoing.length === 0 && <Empty text="처리할 요청이 없어요." />}
-
-      {incoming.length > 0 && (
-        <section>
-          <h3 className="text-xs font-medium text-zinc-500">받은 친구 요청</h3>
-          <ul className="divide-y">
-            {incoming.map((p) => (
-              <PersonRow key={p.id} person={p}>
-                <button disabled={busy} className={smallPrimary} onClick={() => act(() => acceptFriendRequest(me, p.id))}>
-                  수락
-                </button>
-                <button disabled={busy} className={small} onClick={() => act(() => removeFriendship(me, p.id))}>
-                  거절
-                </button>
-              </PersonRow>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {outgoing.length > 0 && (
-        <section>
-          <h3 className="text-xs font-medium text-zinc-500">내가 보낸 친구 요청</h3>
-          <ul className="divide-y">
-            {outgoing.map((p) => (
-              <PersonRow key={p.id} person={p}>
-                <button disabled={busy} className={small} onClick={() => act(() => removeFriendship(me, p.id))}>
-                  취소
-                </button>
-              </PersonRow>
-            ))}
-          </ul>
-        </section>
-      )}
-    </div>
-  );
-}
-
-function Search({ me }: { me: string }) {
-  const [term, setTerm] = useState("");
-  const [results, setResults] = useState<Person[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [links, setLinks] = useState<Map<string, FriendLink>>(new Map());
-  const [acting, setActing] = useState<string | null>(null);
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      const [found, l] = await Promise.all([searchProfiles(term, me), friendLinks(me)]);
-      setResults(found);
-      setLinks(l);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "찾지 못했어요.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  // 검색 결과 줄의 친구 버튼. 처리가 끝나면 그 줄의 관계만 바꿔 보여 준다.
-  async function change(id: string, fn: () => Promise<unknown>, next: FriendLink | null) {
+  async function run(id: string, fn: () => Promise<unknown>, after: () => void) {
     setActing(id);
     setError(null);
     try {
       await fn();
-      setLinks((cur) => {
-        const m = new Map(cur);
-        if (next) m.set(id, next);
-        else m.delete(id);
-        return m;
-      });
-      window.dispatchEvent(new Event(REQUESTS_CHANGED));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "문제가 생겼어요.");
+      after();
+      window.dispatchEvent(new Event(REQUESTS_CHANGED)); // 홈의 알림 점이 바로 바뀐다
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "문제가 생겼어요.");
     } finally {
       setActing(null);
     }
   }
+  const setLink = (id: string, next: FriendLink | null) =>
+    setLinks((cur) => {
+      const m = new Map(cur);
+      if (next) m.set(id, next);
+      else m.delete(id);
+      return m;
+    });
 
   function friendButton(p: Person) {
     const l = links.get(p.id);
     const off = acting === p.id;
     if (!l) {
       return (
-        <button disabled={off} className={smallPrimary} onClick={() => change(p.id, () => sendFriendRequest(me, p.id), { status: "pending", outgoing: true })}>
+        <button
+          disabled={off}
+          className={`${btnFill} min-w-[88px]`}
+          aria-label={`${displayName(p)} 친구 추가`}
+          onClick={() => run(p.id, () => sendFriendRequest(me, p.id), () => setLink(p.id, { status: "pending", outgoing: true }))}
+        >
           친구 추가
         </button>
       );
     }
-    if (l.status === "accepted") {
-      return <span className={`${small} text-zinc-600`}>친구</span>;
-    }
+    if (l.status === "accepted") return <span className={`${btnLine} flex min-w-[88px] items-center justify-center`}>친구</span>;
     if (l.outgoing) {
       return (
         <button
           disabled={off}
-          className={small}
+          className={`${btnLine} min-w-[88px]`}
           aria-label="요청 보냄 (누르면 요청 취소)"
-          onClick={() => change(p.id, () => removeFriendship(me, p.id), null)}
+          onClick={() => run(p.id, () => removeFriendship(me, p.id), () => setLink(p.id, null))}
         >
           요청 보냄
         </button>
       );
     }
     return (
-      <button disabled={off} className={smallPrimary} onClick={() => change(p.id, () => acceptFriendRequest(me, p.id), { status: "accepted", outgoing: false })}>
+      <button
+        disabled={off}
+        className={`${btnFill} min-w-[88px]`}
+        onClick={() => run(p.id, () => acceptFriendRequest(me, p.id), () => setLink(p.id, { status: "accepted", outgoing: false }))}
+      >
         요청 수락
       </button>
     );
   }
 
   return (
-    <section className="flex flex-col gap-2">
-      <form onSubmit={submit} className="flex gap-2 text-sm">
+    <div className="flex flex-col">
+      <label htmlFor="friend-search" className="mb-1.5 block text-xs font-bold">
+        아이디로 사람 찾기
+      </label>
+      <div className="flex h-11 items-center gap-2 border border-foreground px-3">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="6.5" />
+          <path d="M16 16l4.5 4.5" />
+        </svg>
         <input
+          id="friend-search"
           value={term}
           onChange={(e) => setTerm(e.target.value.toLowerCase())}
-          id="friend-search"
-          placeholder="아이디로 찾기"
+          placeholder="아이디 입력"
           autoCapitalize="none"
           spellCheck={false}
-          className="min-w-0 flex-1 rounded-lg border px-3 py-2"
+          className="h-[42px] min-w-0 flex-1 border-0 bg-transparent text-base font-medium outline-none"
         />
-        <button
-          disabled={busy || !term.trim()}
-          className={`px-4 font-medium text-background ${term.trim() ? "bg-foreground" : "bg-gray-off"} ${busy ? "opacity-60" : ""}`}
-        >
-          검색
-        </button>
-      </form>
+      </div>
       <ErrorText text={error} />
-      {results && (results.length === 0 ? (
-        <Empty text="찾는 사람이 없어요." />
+
+      {clean ? (
+        <>
+          <Heading>검색 결과</Heading>
+          {results && results.length === 0 && <Note text="찾는 사람이 없어요." />}
+          <ul>
+            {(results ?? []).map((p) => (
+              <PersonRow key={p.id} person={p}>
+                {friendButton(p)}
+              </PersonRow>
+            ))}
+          </ul>
+        </>
       ) : (
-        <ul className="divide-y rounded-xl border px-3">
-          {results.map((p) => (
-            <PersonRow key={p.id} person={p}>
-              {friendButton(p)}
-              <Link href={`/u/${p.username}`} className={small}>
-                프로필
-              </Link>
-            </PersonRow>
-          ))}
-        </ul>
-      ))}
-    </section>
+        <>
+          {incoming.length > 0 && (
+            <>
+              <Heading>받은 요청 {incoming.length}</Heading>
+              <ul>
+                {incoming.map((p) => (
+                  <PersonRow key={p.id} person={p}>
+                    <button
+                      disabled={acting === p.id}
+                      className={btnFill}
+                      onClick={() => run(p.id, () => acceptFriendRequest(me, p.id), () => setVersion((v) => v + 1))}
+                    >
+                      수락
+                    </button>
+                    <button
+                      disabled={acting === p.id}
+                      className={btnLine}
+                      onClick={() => run(p.id, () => removeFriendship(me, p.id), () => setVersion((v) => v + 1))}
+                    >
+                      거절
+                    </button>
+                  </PersonRow>
+                ))}
+              </ul>
+            </>
+          )}
+          <Heading>내 친구 {friends?.length ?? 0}</Heading>
+          {!friends ? (
+            <Note text="불러오는 중..." />
+          ) : friends.length === 0 ? (
+            <Note text="아직 친구가 없어요. 위에서 아이디로 찾아 보세요." />
+          ) : (
+            <ul>
+              {friends.map((p) => (
+                <PersonRow key={p.id} person={p} />
+              ))}
+            </ul>
+          )}
+          {username && <ShareProfile username={username} />}
+        </>
+      )}
+    </div>
   );
 }
 
@@ -300,27 +260,12 @@ function ShareProfile({ username }: { username: string }) {
   }
 
   return (
-    <button onClick={share} className="rounded-xl border px-3 py-2 text-left text-sm">
-      <span className="block text-xs text-zinc-500">내 프로필 공유하기</span>
-      <span className="block truncate text-pink-600">{copied ? "링크를 복사했어요" : `/u/${username}`}</span>
+    <button onClick={share} className="mt-8 border px-3 py-2 text-left text-sm">
+      <span className="block text-xs" style={{ color: "var(--gray-text)" }}>
+        내 프로필 공유하기
+      </span>
+      <span className="block truncate font-bold">{copied ? "링크를 복사했어요" : `/u/${username}`}</span>
     </button>
-  );
-}
-
-function Inner({ me, username }: { me: string; username: string | null }) {
-  // ?tab=requests로 들어오면 요청 탭을 바로 연다. 이 화면은 로그인 확인 뒤에 그려져서 브라우저에서만 만들어진다.
-  const [tab, setTab] = useState<TabId>(() => {
-    const t = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("tab");
-    return TABS.find((x) => x.id === t)?.id ?? "friends";
-  });
-  return (
-    <div className="flex flex-col gap-4">
-      {username && <ShareProfile username={username} />}
-      <Search me={me} />
-      <Tabs tabs={TABS} value={tab} onChange={setTab} />
-      {tab === "friends" && <FriendsTab me={me} />}
-      {tab === "requests" && <RequestsTab me={me} />}
-    </div>
   );
 }
 
