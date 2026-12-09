@@ -174,7 +174,7 @@ function Form({ profile }: { profile: Profile }) {
       <button
         type="submit"
         disabled={busy}
-        className="rounded-none bg-pink-500 py-3 font-medium text-white disabled:opacity-50"
+        className="rounded-none bg-pink-500 py-3 font-medium text-background disabled:opacity-50"
       >
         {busy ? "저장하는 중..." : "저장"}
       </button>

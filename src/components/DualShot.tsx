@@ -1002,7 +1002,7 @@ export default function DualShot() {
           )}
           <button
             onClick={capture}
-            className="rounded-none bg-pink-500 py-3 font-medium text-white"
+            className="rounded-none bg-pink-500 py-3 font-medium text-background"
           >
             {SHOT_LABEL[slot]} 사진 촬영
           </button>
@@ -1031,7 +1031,7 @@ export default function DualShot() {
               두 번째 다시 찍기
             </button>
           </div>
-          <button onClick={() => setConfirmed(true)} className="h-12 bg-black font-medium text-white">
+          <button onClick={() => setConfirmed(true)} className="h-12 bg-foreground font-medium text-background">
             꾸미기
           </button>
         </div>
@@ -1375,7 +1375,7 @@ export default function DualShot() {
                       onChange={(e) =>
                         setBorder((b) => ({ ...b, color: e.target.value }))
                       }
-                      className="h-9 w-12 cursor-pointer border border-black bg-white p-0.5"
+                      className="h-9 w-12 cursor-pointer border border-foreground bg-background p-0.5"
                     />
                   </label>
                 </>
@@ -1624,7 +1624,7 @@ export default function DualShot() {
                         onChange={(e) =>
                           updateText(selectedText!, { color: e.target.value })
                         }
-                        className="h-6 w-8 cursor-pointer border border-black bg-white p-0.5"
+                        className="h-6 w-8 cursor-pointer border border-foreground bg-background p-0.5"
                       />
                       직접 선택
                     </label>
@@ -1701,7 +1701,7 @@ export default function DualShot() {
                       onChange={(e) =>
                         updateText(selectedText!, { shadowColor: e.target.value })
                       }
-                      className="h-9 w-12 cursor-pointer border border-black bg-white p-0.5"
+                      className="h-9 w-12 cursor-pointer border border-foreground bg-background p-0.5"
                     />
                   </label>
                   <button
@@ -1737,7 +1737,7 @@ export default function DualShot() {
               <button
                 onClick={saveEdited}
                 disabled={saving}
-                className="rounded-none bg-pink-500 py-3 font-medium text-white disabled:opacity-50"
+                className="rounded-none bg-pink-500 py-3 font-medium text-background disabled:opacity-50"
               >
                 {saving ? "저장하는 중..." : "편집본 저장"}
               </button>

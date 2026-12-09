@@ -69,7 +69,7 @@ export default function PublishPanel({ makeImage }: { makeImage: () => Promise<B
           {VISIBILITY_LABEL[visibility]} ▾
         </button>
         {open && (
-          <ul role="listbox" aria-label="공개 범위" className="absolute left-16 top-full z-10 mt-1 w-64 border bg-white shadow-sm">
+          <ul role="listbox" aria-label="공개 범위" className="absolute left-16 top-full z-10 mt-1 w-64 border bg-background shadow-sm">
             {(Object.keys(VISIBILITY_LABEL) as Visibility[]).map((v) => (
               <li key={v} role="option" aria-selected={visibility === v}>
                 <button

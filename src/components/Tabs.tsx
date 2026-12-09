@@ -30,7 +30,7 @@ export default function Tabs<T extends string>({
             aria-selected={on}
             onClick={() => onChange(t.id)}
             className={`h-11 px-1 ${i > 0 ? "border-l border-black" : ""} ${
-              on ? "bg-black font-bold text-white" : "bg-white font-normal text-black"
+              on ? "bg-foreground font-bold text-background" : "bg-background font-normal text-foreground"
             }`}
           >
             {t.label}

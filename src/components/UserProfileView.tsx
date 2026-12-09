@@ -92,7 +92,7 @@ function Inner({ username, myId }: { username: string; myId: string }) {
 
   const isMe = profile.id === myId;
   const btn = "rounded-none border px-4 py-2 text-sm disabled:opacity-50";
-  const primary = "rounded-none bg-pink-500 px-4 py-2 text-sm font-medium text-white disabled:opacity-50";
+  const primary = "rounded-none bg-pink-500 px-4 py-2 text-sm font-medium text-background disabled:opacity-50";
 
   // 친구: 서로 수락한 관계
   let friendButtons: React.ReactNode = null;
@@ -189,7 +189,7 @@ function Inner({ username, myId }: { username: string; myId: string }) {
               <li key={p.id}>
                 <button onClick={() => setOpenId(p.id)} className="block w-full" aria-label={`${i + 1}번째 게시물 열기`}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={p.imageUrl} alt={p.caption || "듀얼샷"} className="aspect-[3/4] w-full bg-[#F2F2F2] object-cover" />
+                  <img src={p.imageUrl} alt={p.caption || "듀얼샷"} className="aspect-[3/4] w-full bg-soft object-cover" />
                 </button>
               </li>
             ))}

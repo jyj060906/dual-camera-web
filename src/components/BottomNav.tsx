@@ -28,7 +28,7 @@ export default function BottomNav() {
   const isShoot = pathname === "/shoot";
   const isMe = ["/me", "/profile", "/friends"].some((p) => pathname === p || pathname.startsWith(`${p}/`));
   const item = (on: boolean) =>
-    `flex h-14 flex-1 items-center justify-center text-[15px] ${on ? "font-medium underline underline-offset-[6px]" : "text-[#767676]"}`;
+    `flex h-14 flex-1 items-center justify-center text-[15px] ${on ? "font-medium underline underline-offset-[6px]" : "text-gray-off"}`;
 
   return (
     <>
@@ -36,7 +36,7 @@ export default function BottomNav() {
       <div aria-hidden className="h-[calc(4.5rem+env(safe-area-inset-bottom))] flex-none" />
       <nav
         aria-label="주요 메뉴"
-        className="fixed inset-x-0 bottom-0 z-20 border-t bg-white pb-[env(safe-area-inset-bottom)]"
+        className="fixed inset-x-0 bottom-0 z-20 border-t bg-background pb-[env(safe-area-inset-bottom)]"
       >
         <div className="mx-auto flex max-w-xl items-center">
           <Link href="/" className={item(isFeed)} aria-current={isFeed ? "page" : undefined}>
@@ -47,7 +47,7 @@ export default function BottomNav() {
               href="/shoot"
               aria-label="촬영"
               aria-current={isShoot ? "page" : undefined}
-              className={`-mt-5 flex h-14 w-14 items-center justify-center bg-black text-white ${isShoot ? "ring-2 ring-black ring-offset-2" : ""}`}
+              className={`-mt-5 flex h-14 w-14 items-center justify-center bg-foreground text-background ${isShoot ? "ring-2 ring-black ring-offset-2" : ""}`}
             >
               <CameraIcon />
             </Link>

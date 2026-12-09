@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth";
 import { errorMessage } from "@/lib/errors";
 import { listHomeFeed, type Post } from "@/lib/posts";
 import { UsersIcon } from "./icons";
+import Logo from "./Logo";
 import PostViewer from "./PostViewer";
 import RequireLogin from "./RequireLogin";
 import { useRequestCount } from "./useRequestCount";
@@ -39,12 +40,12 @@ function Inner() {
     return (
       <div className="flex flex-col items-center gap-3 px-6 py-16 text-center text-sm">
         <p>아직 볼 사진이 없어요.</p>
-        <p style={{ color: "#555555" }}>친구를 추가하면 친구의 사진도 여기에 보여요</p>
+        <p style={{ color: "var(--gray-text)" }}>친구를 추가하면 친구의 사진도 여기에 보여요</p>
         <div className="flex gap-2">
           <Link href="/friends" className="border px-4 py-2">
             친구 찾기
           </Link>
-          <Link href="/shoot" className="bg-black px-4 py-2 text-white">
+          <Link href="/shoot" className="bg-foreground px-4 py-2 text-background">
             찍으러 가기
           </Link>
         </div>
@@ -55,7 +56,7 @@ function Inner() {
   return (
     <>
       {!hasFriendPosts && (
-        <p className="px-4 pb-3 text-sm" style={{ color: "#555555" }}>
+        <p className="px-4 pb-3 text-sm" style={{ color: "var(--gray-text)" }}>
           친구를 추가하면 친구의 사진도 여기에 보여요{" "}
           <Link href="/friends" className="underline">
             친구 찾기
@@ -72,8 +73,10 @@ export default function FriendFeed() {
   const pending = useRequestCount(user?.id ?? null);
   return (
     <div className="mx-auto flex w-full max-w-xl flex-1 flex-col">
-      <header className="flex items-center justify-between px-4 pb-2 pt-4">
-        <h1 className="text-[28px] font-medium leading-none tracking-[-0.5px]">홈</h1>
+      <header className="flex h-[75px] items-center justify-between border-b pr-2">
+        <h1 className="-my-2.5 ml-2">
+          <Logo />
+        </h1>
         <Link
           href="/friends"
           aria-label={pending > 0 ? `친구, 새 요청 ${pending}개` : "친구"}

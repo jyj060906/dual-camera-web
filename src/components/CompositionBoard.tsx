@@ -27,9 +27,9 @@ const place = (b: BoardBox): React.CSSProperties => ({
 export default function CompositionBoard({ composition, photos, adjust, filters, textures, xform, ratio, caption }: Props) {
   const layout = boardLayout(composition, caption);
   return (
-    <div className="absolute inset-0 bg-white text-black">
+    <div className="absolute inset-0 bg-background text-foreground">
       {(["big", "small"] as Slot[]).map((s) => (
-        <div key={s} data-photo={s} data-photo-box={s} className="overflow-hidden bg-[#F2F2F2] [container-type:size]" style={place(layout.photos[s])}>
+        <div key={s} data-photo={s} data-photo-box={s} className="overflow-hidden bg-soft [container-type:size]" style={place(layout.photos[s])}>
           <PhotoImg
             src={photos[s]}
             alt={s === "big" ? "큰 사진" : "작은 사진"}

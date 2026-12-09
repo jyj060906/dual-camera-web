@@ -13,9 +13,25 @@
   --foreground: var(--black);
 }
 
+/* 다크 테마: 순수 검정(#000)과 흰색(#fff)만 쓴다. 선택된 것은 흰 바탕에 검은 글자로 뒤집힌다.
+   사진·스티커·글자 색은 이미지/인라인 색이라 바뀌지 않는다. data-theme은 설정 > 테마에서 정하고 브라우저에 저장된다. */
+html[data-theme="dark"] {
+  --black: #ffffff;
+  --white: #000000;
+  --gray-text: #ffffff;
+  --gray-off: #ffffff;
+  --gray-line: #ffffff;
+  --gray-soft: #000000;
+  --background: #000000;
+  --foreground: #ffffff;
+  color-scheme: dark;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-soft: var(--gray-soft);
+  --color-gray-off: var(--gray-off);
   --font-sans: var(--font-archivo-narrow), var(--font-plex-kr), sans-serif;
   --font-mono: var(--font-geist-mono);
 }
@@ -31,21 +47,21 @@
   --radius-3xl: 0;
   --radius-4xl: 0;
 
-  /* 강조색(분홍)을 시안의 흑백으로 바꾼다. 선택 상태는 연회색 바탕 + 검정 선으로 보인다. */
-  --color-pink-50: #f2f2f2;
-  --color-pink-100: #e2e2e2;
-  --color-pink-500: #000000;
-  --color-pink-600: #000000;
-  --color-pink-700: #000000;
+  /* 강조색(분홍)을 흑백으로 바꾼다. 라이트는 검정, 다크는 흰색이다. */
+  --color-pink-50: var(--gray-soft);
+  --color-pink-100: var(--gray-line);
+  --color-pink-500: var(--foreground);
+  --color-pink-600: var(--foreground);
+  --color-pink-700: var(--foreground);
 
-  --color-zinc-50: #f2f2f2;
-  --color-zinc-100: #f2f2f2;
-  --color-zinc-200: #e2e2e2;
-  --color-zinc-400: #767676;
-  --color-zinc-500: #767676;
-  --color-zinc-600: #555555;
-  --color-zinc-700: #000000;
-  --color-zinc-800: #000000;
+  --color-zinc-50: var(--gray-soft);
+  --color-zinc-100: var(--gray-soft);
+  --color-zinc-200: var(--gray-line);
+  --color-zinc-400: var(--gray-off);
+  --color-zinc-500: var(--gray-off);
+  --color-zinc-600: var(--gray-text);
+  --color-zinc-700: var(--foreground);
+  --color-zinc-800: var(--foreground);
 }
 
 @layer base {
@@ -53,7 +69,7 @@
   *,
   ::before,
   ::after {
-    border-color: var(--black);
+    border-color: var(--foreground);
   }
 
   body {
@@ -62,3 +78,28 @@
     font-family: var(--font-archivo-narrow), var(--font-plex-kr), sans-serif;
   }
 }
+
+/* 스크롤바는 모든 화면에서 숨긴다. 스크롤은 그대로 된다. */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* 옆으로 밀어 고르는 줄(필터·스티커 등) */
+.hscroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+  overscroll-behavior-x: contain;
+}
+
+/* 라이트·다크에 맞는 로고만 보인다 */
+.logo-dark { display: none; }
+html[data-theme="dark"] .logo-light { display: none; }
+html[data-theme="dark"] .logo-dark { display: block; }

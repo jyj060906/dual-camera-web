@@ -13,8 +13,8 @@ import PostViewer from "./PostViewer";
 import RequireLogin from "./RequireLogin";
 
 // 내 피드: feed-app 시안의 흑백 미니멀. 듀얼샷이 촘촘히 붙고 그리드/번호/스트립으로 볼 수 있다.
-const INK = "#000000";
-const GRAY = "#555555";
+const INK = "var(--foreground)";
+const GRAY = "var(--gray-text)";
 const serif = {};
 const numeric = {};
 
@@ -157,7 +157,7 @@ function Inner() {
   const selectedIndex = selected && draft ? draft.findIndex((p) => p.id === selected) : -1;
 
   return (
-    <div className="flex min-h-screen flex-col" style={{ background: "#FFFFFF", color: INK }}>
+    <div className="flex min-h-screen flex-col" style={{ background: "var(--background)", color: INK }}>
       <div className="mx-auto flex w-full max-w-[1400px] flex-1 flex-col">
       <header className="px-5 pt-4">
         <div className="flex items-center justify-between gap-3 text-[15px]">
@@ -166,6 +166,12 @@ function Inner() {
           </span>
           <span className="flex min-w-0 items-center gap-3">
             <span className="truncate font-medium">{profile?.username ? `@${profile.username}` : ""}</span>
+            <Link href="/settings" aria-label="설정" title="설정" className="flex h-11 w-11 flex-none items-center justify-center">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+              </svg>
+            </Link>
             {!editing && (
               <Link href="/profile" className="flex-none border px-3 py-1 text-sm" style={{ borderColor: INK }}>
                 프로필 수정
@@ -208,7 +214,7 @@ function Inner() {
               onClick={() => setMode(m.id)}
               aria-pressed={mode === m.id}
               className={`h-11 text-base underline-offset-[5px] ${mode === m.id ? "underline" : ""}`}
-              style={{ color: mode === m.id ? INK : "#767676" }}
+              style={{ color: mode === m.id ? INK : "var(--gray-off)" }}
             >
               {m.label}
             </button>
@@ -232,7 +238,7 @@ function Inner() {
               <button onClick={() => setOpen(p)} className="flex w-full flex-col gap-1.5 text-left text-[13px]" aria-label={`${pad2(i + 1)}번 게시물 열기`}>
                 <span>({pad2(i + 1)})</span>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={p.imageUrl} alt={p.caption || "듀얼샷"} className="aspect-[3/4] w-full bg-[#F2F2F2] object-cover" />
+                <img src={p.imageUrl} alt={p.caption || "듀얼샷"} className="aspect-[3/4] w-full bg-soft object-cover" />
                 {p.caption && <span className="truncate" style={{ color: GRAY }}>{p.caption}</span>}
               </button>
             </li>
@@ -241,11 +247,11 @@ function Inner() {
       ) : !editing && mode === "strip" ? (
         <ul className="mx-auto flex w-full max-w-3xl flex-col px-5 pb-6 pt-1">
           {posts.map((p, i) => (
-            <li key={p.id} className="border-b" style={{ borderColor: "#E2E2E2" }}>
+            <li key={p.id} className="border-b" style={{ borderColor: "var(--gray-line)" }}>
               <button onClick={() => setOpen(p)} className="flex w-full items-start gap-3 py-2.5 text-left text-sm" aria-label={`${pad2(i + 1)}번 게시물 열기`}>
                 <span className="w-7 flex-none text-[13px]">{pad2(i + 1)}</span>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={p.imageUrl} alt={p.caption || "듀얼샷"} className="aspect-[3/4] w-[120px] flex-none bg-[#F2F2F2] object-cover" />
+                <img src={p.imageUrl} alt={p.caption || "듀얼샷"} className="aspect-[3/4] w-[120px] flex-none bg-soft object-cover" />
                 <span className="min-w-0">
                   <span className="block truncate">{p.caption || " "}</span>
                   <span className="mt-1 block text-xs" style={{ color: GRAY }}>{fmtDate(p.created_at)}</span>
@@ -278,12 +284,12 @@ function Inner() {
               {editing ? (
                 <div
                   onClick={() => setSelected(p.id)}
-                  className="relative aspect-[3/4] overflow-hidden bg-[#F2F2F2]"
+                  className="relative aspect-[3/4] overflow-hidden bg-soft"
                   style={{ outline: selected === p.id ? `2px solid ${INK}` : "none", outlineOffset: -2 }}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={p.imageUrl} alt={p.caption || "듀얼샷"} draggable={false} className="h-full w-full object-cover" />
-                  <span className="absolute left-1 top-1 bg-white px-1 text-[10px]" style={numeric}>
+                  <span className="absolute left-1 top-1 bg-background px-1 text-[10px]" style={numeric}>
                     {i + 1}
                   </span>
                   <button
@@ -292,7 +298,7 @@ function Inner() {
                     onPointerMove={onHandleMove}
                     onPointerUp={onHandleUp}
                     onPointerCancel={onHandleUp}
-                    className="absolute bottom-0 right-0 flex h-10 w-10 items-center justify-center bg-white text-lg"
+                    className="absolute bottom-0 right-0 flex h-10 w-10 items-center justify-center bg-background text-lg"
                     style={{ touchAction: "none", cursor: "grab" }}
                   >
                     ⠿
@@ -302,7 +308,7 @@ function Inner() {
                 <>
                   <button onClick={() => setOpen(p)} className="block w-full" aria-label={`${fmtDate(p.created_at)} 게시물 열기`}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={p.imageUrl} alt={p.caption || "듀얼샷"} className="aspect-[3/4] w-full bg-[#F2F2F2] object-cover" />
+                    <img src={p.imageUrl} alt={p.caption || "듀얼샷"} className="aspect-[3/4] w-full bg-soft object-cover" />
                   </button>
                 </>
               )}
@@ -315,7 +321,7 @@ function Inner() {
       </div>
 
       {editing && (
-        <div className="fixed inset-x-0 bottom-0 z-30 flex flex-col gap-2 border-t p-3 text-sm" style={{ background: "#FFFFFF", borderColor: INK }}>
+        <div className="fixed inset-x-0 bottom-0 z-30 flex flex-col gap-2 border-t p-3 text-sm" style={{ background: "var(--background)", borderColor: INK }}>
           <fieldset disabled className="flex items-center gap-2 text-xs opacity-70">
             <legend className="sr-only">순서 적용 범위</legend>
             <span>적용 범위</span>
@@ -371,7 +377,7 @@ function Inner() {
             <button
               onClick={commit}
               disabled={saving}
-              className="flex-1 py-2 text-white disabled:opacity-60"
+              className="flex-1 py-2 text-background disabled:opacity-60"
               style={{ background: INK }}
             >
               {saving ? "저장하는 중..." : changed ? "순서 저장" : "완료"}

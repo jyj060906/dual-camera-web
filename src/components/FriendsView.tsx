@@ -42,7 +42,7 @@ function PersonRow({ person, children }: { person: Person; children?: React.Reac
 }
 
 const small = "rounded-none border px-3 py-1 text-xs disabled:opacity-50";
-const smallPrimary = "rounded-none bg-pink-500 px-3 py-1 text-xs font-medium text-white disabled:opacity-50";
+const smallPrimary = "rounded-none bg-pink-500 px-3 py-1 text-xs font-medium text-background disabled:opacity-50";
 
 // 목록을 불러와 보여 주는 공통 틀. reload()를 부르면 다시 불러온다.
 function useList<T>(load: () => Promise<T>, deps: unknown[]) {
@@ -98,7 +98,7 @@ function FriendsTab({ me }: { me: string }) {
               input?.scrollIntoView({ block: "center" });
               input?.focus();
             }}
-            className="h-11 bg-black px-5 text-white"
+            className="h-11 bg-foreground px-5 text-background"
           >
             친구 찾기
           </button>
@@ -257,7 +257,7 @@ function Search({ me }: { me: string }) {
         />
         <button
           disabled={busy || !term.trim()}
-          className={`px-4 font-medium text-white ${term.trim() ? "bg-black" : "bg-[#767676]"} ${busy ? "opacity-60" : ""}`}
+          className={`px-4 font-medium text-background ${term.trim() ? "bg-foreground" : "bg-gray-off"} ${busy ? "opacity-60" : ""}`}
         >
           검색
         </button>
