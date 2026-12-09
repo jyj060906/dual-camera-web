@@ -1133,197 +1133,197 @@ export default function DualShot() {
                 className="relative aspect-[3/4] w-full overflow-hidden overscroll-contain bg-[#F2F2F2]"
                 style={{ touchAction: "none" }}
               >
-              {/* 틀 밖으로 잘린 큰 사진 부분을 흐리게 보여 준다(저장되는 이미지는 틀 안쪽뿐이다). */}
+                {/* 틀 밖으로 잘린 큰 사진 부분을 흐리게 보여 준다(저장되는 이미지는 틀 안쪽뿐이다). */}
+                  <div
+                    aria-hidden
+                    className="pointer-events-none absolute [container-type:size]"
+                    style={{ left: `${STAGE_OFFSET_PCT}%`, top: `${STAGE_OFFSET_PCT}%`, width: `${STAGE_PCT}%`, aspectRatio: "3 / 4" }}
+                  >
+                    <PhotoImg
+                      src={photos.big!}
+                      alt=""
+                      ratio={ratio.big}
+                      xform={xform.big}
+                      filter={filterOf(adjust.big, filters.big)}
+                      opacity={0.35}
+                    />
+                  </div>
                 <div
-                  aria-hidden
-                  className="pointer-events-none absolute [container-type:size]"
-                  style={{ left: `${STAGE_OFFSET_PCT}%`, top: `${STAGE_OFFSET_PCT}%`, width: `${STAGE_PCT}%`, aspectRatio: "3 / 4" }}
-                >
-                  <PhotoImg
-                    src={photos.big!}
-                    alt=""
-                    ratio={ratio.big}
-                    xform={xform.big}
-                    filter={filterOf(adjust.big, filters.big)}
-                    opacity={0.35}
-                  />
-                </div>
-              <div
-                ref={stageRef}
-                onPointerDown={onStageDown}
-                onPointerMove={onStageMove}
-                onPointerUp={onStageUp}
-                onPointerCancel={(e) => onStageUp(e, true)}
-                className="absolute overflow-hidden rounded-2xl bg-zinc-200 [container-type:inline-size]"
-                style={{
-                  left: `${STAGE_OFFSET_PCT}%`,
-                  top: `${STAGE_OFFSET_PCT}%`,
-                  width: `${STAGE_PCT}%`,
-                  aspectRatio: "3 / 4",
-                  touchAction: "none",
-                }}
-              >
-                <div data-photo="big" data-photo-box="big" className="absolute inset-0 overflow-hidden bg-white [container-type:size]">
-                  <PhotoImg
-                    src={photos.big!}
-                    alt="큰 사진"
-                    ratio={ratio.big}
-                    xform={xform.big}
-                    filter={filterOf(adjust.big, filters.big)}
-                  />
-                  <TextureLayers active={textures.big} />
-                </div>
-                <div
-                  data-photo="small"
-                  className="absolute cursor-grab drop-shadow-lg"
+                  ref={stageRef}
+                  onPointerDown={onStageDown}
+                  onPointerMove={onStageMove}
+                  onPointerUp={onStageUp}
+                  onPointerCancel={(e) => onStageUp(e, true)}
+                  className="absolute overflow-hidden rounded-2xl bg-zinc-200 [container-type:inline-size]"
                   style={{
-                    width: `${smallSize}%`,
-                    aspectRatio: aspect,
-                    left: `${smallPos.x}%`,
-                    top: `${smallPos.y}%`,
+                    left: `${STAGE_OFFSET_PCT}%`,
+                    top: `${STAGE_OFFSET_PCT}%`,
+                    width: `${STAGE_PCT}%`,
+                    aspectRatio: "3 / 4",
+                    touchAction: "none",
                   }}
                 >
+                  <div data-photo="big" data-photo-box="big" className="absolute inset-0 overflow-hidden bg-white [container-type:size]">
+                    <PhotoImg
+                      src={photos.big!}
+                      alt="큰 사진"
+                      ratio={ratio.big}
+                      xform={xform.big}
+                      filter={filterOf(adjust.big, filters.big)}
+                    />
+                    <TextureLayers active={textures.big} />
+                  </div>
                   <div
-                    className="h-full w-full overflow-hidden"
-                    style={shapeStyle(frame, border)}
+                    data-photo="small"
+                    className="absolute cursor-grab drop-shadow-lg"
+                    style={{
+                      width: `${smallSize}%`,
+                      aspectRatio: aspect,
+                      left: `${smallPos.x}%`,
+                      top: `${smallPos.y}%`,
+                    }}
                   >
                     <div
-                      data-photo-box="small"
-                      className="relative h-full w-full overflow-hidden [container-type:size]"
-                      style={{ background: border.on ? border.color : "white", ...innerShapeStyle(frame, border) }}
+                      className="h-full w-full overflow-hidden"
+                      style={shapeStyle(frame, border)}
                     >
-                      <PhotoImg
-                        src={photos.small!}
-                        alt="작은 사진"
-                        ratio={ratio.small}
-                        xform={xform.small}
-                        filter={filterOf(adjust.small, filters.small)}
-                      />
-                      <TextureLayers active={textures.small} />
+                      <div
+                        data-photo-box="small"
+                        className="relative h-full w-full overflow-hidden [container-type:size]"
+                        style={{ background: border.on ? border.color : "white", ...innerShapeStyle(frame, border) }}
+                      >
+                        <PhotoImg
+                          src={photos.small!}
+                          alt="작은 사진"
+                          ratio={ratio.small}
+                          xform={xform.small}
+                          filter={filterOf(adjust.small, filters.small)}
+                        />
+                        <TextureLayers active={textures.small} />
+                      </div>
                     </div>
                   </div>
-                </div>
-                {texts.map((t) => {
-                  const style: React.CSSProperties = {
-                    left: `${t.x}%`,
-                    top: `${t.y}%`,
-                    fontSize: `${t.size}cqw`,
-                    fontFamily: fontCss(t.font),
-                    fontWeight: t.weight,
-                    transform: `scale(${t.scaleX / 100}, ${t.scaleY / 100})`,
-                    transformOrigin: "0 0",
-                    color: t.color,
-                    textShadow: textShadowCss(t),
-                  };
-                  if (editingText === t.id) {
-                    // 사진 위에서 바로 고치는 중. Enter는 줄바꿈이고, Esc나 바깥을 누르면 끝난다.
-                    // 숨은 span이 글자 크기만큼 칸을 늘려 textarea가 내용에 맞게 커진다.
+                  {texts.map((t) => {
+                    const style: React.CSSProperties = {
+                      left: `${t.x}%`,
+                      top: `${t.y}%`,
+                      fontSize: `${t.size}cqw`,
+                      fontFamily: fontCss(t.font),
+                      fontWeight: t.weight,
+                      transform: `scale(${t.scaleX / 100}, ${t.scaleY / 100})`,
+                      transformOrigin: "0 0",
+                      color: t.color,
+                      textShadow: textShadowCss(t),
+                    };
+                    if (editingText === t.id) {
+                      // 사진 위에서 바로 고치는 중. Enter는 줄바꿈이고, Esc나 바깥을 누르면 끝난다.
+                      // 숨은 span이 글자 크기만큼 칸을 늘려 textarea가 내용에 맞게 커진다.
+                      return (
+                        <div
+                          key={t.id}
+                          data-text
+                          data-text-id={t.id}
+                          className="absolute grid outline-2 outline-pink-500"
+                          style={style}
+                        >
+                          <span
+                            aria-hidden
+                            className="invisible col-start-1 row-start-1 whitespace-pre leading-tight"
+                          >
+                            {t.text + "\n "}
+                          </span>
+                          <textarea
+                            autoFocus
+                            wrap="off"
+                            rows={1}
+                            aria-label="텍스트 직접 수정"
+                            value={t.text}
+                            maxLength={MAX_TEXT_LENGTH}
+                            onFocus={(e) => e.currentTarget.select()}
+                            onChange={(e) => updateText(t.id, { text: e.target.value })}
+                            onKeyDown={(e) => {
+                              if (e.key === "Escape") e.currentTarget.blur();
+                            }}
+                            onBlur={() => setEditingText(null)}
+                            className="col-start-1 row-start-1 m-0 resize-none overflow-hidden whitespace-pre border-0 bg-transparent p-0 leading-tight outline-none"
+                            style={{
+                              font: "inherit",
+                              color: "inherit",
+                              textShadow: "inherit",
+                              width: 0, // 기본 너비가 상자를 넓히지 않도록 하고,
+                              minWidth: "100%", // 숨은 span이 정한 칸에 맞춘다.
+                            }}
+                          />
+                        </div>
+                      );
+                    }
                     return (
                       <div
                         key={t.id}
                         data-text
                         data-text-id={t.id}
-                        className="absolute grid outline-2 outline-pink-500"
+                        onPointerDown={(e) => startTextDrag(e, t.id)}
+                        className={`absolute cursor-grab touch-none whitespace-pre leading-tight ${
+                          selectedText === t.id
+                            ? "outline-2 outline-dashed outline-pink-400"
+                            : ""
+                        }`}
                         style={style}
                       >
-                        <span
-                          aria-hidden
-                          className="invisible col-start-1 row-start-1 whitespace-pre leading-tight"
-                        >
-                          {t.text + "\n "}
-                        </span>
-                        <textarea
-                          autoFocus
-                          wrap="off"
-                          rows={1}
-                          aria-label="텍스트 직접 수정"
-                          value={t.text}
-                          maxLength={MAX_TEXT_LENGTH}
-                          onFocus={(e) => e.currentTarget.select()}
-                          onChange={(e) => updateText(t.id, { text: e.target.value })}
-                          onKeyDown={(e) => {
-                            if (e.key === "Escape") e.currentTarget.blur();
-                          }}
-                          onBlur={() => setEditingText(null)}
-                          className="col-start-1 row-start-1 m-0 resize-none overflow-hidden whitespace-pre border-0 bg-transparent p-0 leading-tight outline-none"
-                          style={{
-                            font: "inherit",
-                            color: "inherit",
-                            textShadow: "inherit",
-                            width: 0, // 기본 너비가 상자를 넓히지 않도록 하고,
-                            minWidth: "100%", // 숨은 span이 정한 칸에 맞춘다.
-                          }}
-                        />
-                      </div>
-                    );
-                  }
-                  return (
-                    <div
-                      key={t.id}
-                      data-text
-                      data-text-id={t.id}
-                      onPointerDown={(e) => startTextDrag(e, t.id)}
-                      className={`absolute cursor-grab touch-none whitespace-pre leading-tight ${
-                        selectedText === t.id
-                          ? "outline-2 outline-dashed outline-pink-400"
-                          : ""
-                      }`}
-                      style={style}
-                    >
-                      {t.text || " "}
-                    </div>
-                  );
-                })}
-              </div>
-
-              {handleBox && (
-                <>
-                  {/* 사진의 현재 모양(틀 밖까지)을 점선으로 보여 준다. */}
-                  {!frameHandles && (
-                    <div
-                      aria-hidden
-                      className="pointer-events-none absolute border border-dashed border-black"
-                      style={(() => {
-                        const box = { left: handleBox.left, top: handleBox.top, width: handleBox.width, height: handleBox.height };
-                        const cover = coverOf(box, ratio[editSlot]);
-                        const tl = cornerPoint(box, xform[editSlot], CORNERS[0], cover);
-                        const br = cornerPoint(box, xform[editSlot], CORNERS[3], cover);
-                        return { left: tl.x, top: tl.y, width: br.x - tl.x, height: br.y - tl.y };
-                      })()}
-                    />
-                  )}
-                  {CORNERS.map((c) => {
-                    const box = { left: handleBox.left, top: handleBox.top, width: handleBox.width, height: handleBox.height };
-                    const p0 = cornerPoint(box, frameHandles ? NO_XFORM : xform[editSlot], c, frameHandles ? box : coverOf(box, ratio[editSlot]));
-                    // 모서리가 편집 영역 밖으로 나가도 조절점은 안쪽 가장자리에 남겨서 잡을 수 있게 한다(사진을 밀면 실제 위치로 온다).
-                    const p = { x: Math.min(Math.max(p0.x, 14), handleBox.vw - 14), y: Math.min(Math.max(p0.y, 14), handleBox.vh - 14) };
-                    return (
-                      <div
-                        key={`${c.cx},${c.cy}`}
-                        onPointerDown={(e) => onCornerDown(e, c)}
-                        role="button"
-                        aria-label={`${SLOT_LABEL[editSlot]} ${frameHandles ? "프레임" : ""} ${c.cy < 0 ? "위" : "아래"} ${c.cx < 0 ? "왼쪽" : "오른쪽"} 모서리 조절`}
-                        className="absolute z-10 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center"
-                        style={{ left: p.x, top: p.y, touchAction: "none" }}
-                      >
-                        <span className="block h-[18px] w-[18px] rounded-full border-2 border-black bg-white shadow" />
+                        {t.text || " "}
                       </div>
                     );
                   })}
-                </>
-              )}
-              {deleteBtn && selectedText !== null && (
-                <button
-                  onClick={() => removeText(selectedText)}
-                  aria-label="선택한 텍스트 삭제"
-                  className="absolute z-20 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center"
-                  style={{ left: deleteBtn.x, top: deleteBtn.y, touchAction: "manipulation" }}
-                >
-                  <span className="flex h-5 w-5 items-center justify-center rounded-full border border-white bg-black text-[11px] leading-none text-white shadow">
-                    ✕
-                  </span>
-                </button>
-              )}
+                </div>
+
+                {handleBox && (
+                  <>
+                    {/* 사진의 현재 모양(틀 밖까지)을 점선으로 보여 준다. */}
+                    {!frameHandles && (
+                      <div
+                        aria-hidden
+                        className="pointer-events-none absolute border border-dashed border-black"
+                        style={(() => {
+                          const box = { left: handleBox.left, top: handleBox.top, width: handleBox.width, height: handleBox.height };
+                          const cover = coverOf(box, ratio[editSlot]);
+                          const tl = cornerPoint(box, xform[editSlot], CORNERS[0], cover);
+                          const br = cornerPoint(box, xform[editSlot], CORNERS[3], cover);
+                          return { left: tl.x, top: tl.y, width: br.x - tl.x, height: br.y - tl.y };
+                        })()}
+                      />
+                    )}
+                    {CORNERS.map((c) => {
+                      const box = { left: handleBox.left, top: handleBox.top, width: handleBox.width, height: handleBox.height };
+                      const p0 = cornerPoint(box, frameHandles ? NO_XFORM : xform[editSlot], c, frameHandles ? box : coverOf(box, ratio[editSlot]));
+                      // 모서리가 편집 영역 밖으로 나가도 조절점은 안쪽 가장자리에 남겨서 잡을 수 있게 한다(사진을 밀면 실제 위치로 온다).
+                      const p = { x: Math.min(Math.max(p0.x, 14), handleBox.vw - 14), y: Math.min(Math.max(p0.y, 14), handleBox.vh - 14) };
+                      return (
+                        <div
+                          key={`${c.cx},${c.cy}`}
+                          onPointerDown={(e) => onCornerDown(e, c)}
+                          role="button"
+                          aria-label={`${SLOT_LABEL[editSlot]} ${frameHandles ? "프레임" : ""} ${c.cy < 0 ? "위" : "아래"} ${c.cx < 0 ? "왼쪽" : "오른쪽"} 모서리 조절`}
+                          className="absolute z-10 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center"
+                          style={{ left: p.x, top: p.y, touchAction: "none" }}
+                        >
+                          <span className="block h-[18px] w-[18px] rounded-full border-2 border-black bg-white shadow" />
+                        </div>
+                      );
+                    })}
+                  </>
+                )}
+                {deleteBtn && selectedText !== null && (
+                  <button
+                    onClick={() => removeText(selectedText)}
+                    aria-label="선택한 텍스트 삭제"
+                    className="absolute z-20 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center"
+                    style={{ left: deleteBtn.x, top: deleteBtn.y, touchAction: "manipulation" }}
+                  >
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-white bg-black text-[11px] leading-none text-white shadow">
+                      ✕
+                    </span>
+                  </button>
+                )}
               </div>
 
               {/* 사진 옆 세로 아이콘: 크기 조절·사진 자르기 */}
@@ -1396,23 +1396,23 @@ export default function DualShot() {
                   );
                 })}
               </div>
-            <div className="flex gap-2 text-xs">
-              <button onClick={swap} className="flex-1 border py-2">
-                큰/작은 사진 바꾸기
-              </button>
-              <button
-                onClick={() => retake("big")}
-                className="flex-1 border py-2"
-              >
-                큰 사진 다시 찍기
-              </button>
-              <button
-                onClick={() => retake("small")}
-                className="flex-1 border py-2"
-              >
-                작은 사진 다시 찍기
-              </button>
-            </div>
+              <div className="flex gap-2 text-xs">
+                <button onClick={swap} className="flex-1 border py-2">
+                  큰/작은 사진 바꾸기
+                </button>
+                <button
+                  onClick={() => retake("big")}
+                  className="flex-1 border py-2"
+                >
+                  큰 사진 다시 찍기
+                </button>
+                <button
+                  onClick={() => retake("small")}
+                  className="flex-1 border py-2"
+                >
+                  작은 사진 다시 찍기
+                </button>
+              </div>
             </div>
           )}
 
