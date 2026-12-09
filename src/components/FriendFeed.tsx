@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { errorMessage } from "@/lib/errors";
 import { listFriendFeed, type Post } from "@/lib/posts";
-import { UserPlusIcon, UsersIcon } from "./icons";
+import { UsersIcon } from "./icons";
 import PostViewer from "./PostViewer";
 import RequireLogin from "./RequireLogin";
 import { useRequestCount } from "./useRequestCount";
@@ -74,9 +74,8 @@ export default function FriendFeed() {
     <div className="mx-auto flex w-full max-w-xl flex-1 flex-col">
       <header className="flex items-center justify-between px-4 pb-2 pt-4">
         <h1 className="text-[28px] font-medium leading-none tracking-[-0.5px]">홈</h1>
-        <div className="flex items-center">
         <Link
-          href="/friends?tab=requests"
+          href="/friends"
           aria-label={pending > 0 ? `친구, 새 요청 ${pending}개` : "친구"}
           title="친구"
           className="relative flex h-11 w-11 items-center justify-center"
@@ -87,10 +86,6 @@ export default function FriendFeed() {
             <span aria-hidden="true" className="absolute right-2 top-2 h-2 w-2 rounded-full" style={{ background: "#E5252A" }} />
           )}
         </Link>
-        <Link href="/friends" aria-label="친구 추가" title="친구 추가" className="flex h-11 w-11 items-center justify-center">
-          <UserPlusIcon className="h-6 w-6" />
-        </Link>
-        </div>
       </header>
       <RequireLogin>
         <Inner />

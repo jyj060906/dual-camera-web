@@ -59,12 +59,3 @@ export const UsersIcon = ({ className }: IconProps) => (
     <path d="M17.5 14.2c2.2.2 3.6 1.8 4 4.3" />
   </Svg>
 );
-
-// 친구 추가(사람 + 더하기)
-export const UserPlusIcon = ({ className }: IconProps) => (
-  <Svg className={className}>
-    <circle cx="9.5" cy="8" r="3.5" />
-    <path d="M3 20c.6-3.4 3.2-5.5 6.5-5.5S15.4 16.6 16 20" />
-    <path d="M19 8v6M16 11h6" />
-  </Svg>
-);
