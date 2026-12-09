@@ -158,9 +158,9 @@ function innerShapeStyle(frame: Frame, border: Border): React.CSSProperties {
 
 const MAX_TEXT_LENGTH = 120;
 
-// 편집 영역: 사진 틀(잘라내기 영역)은 화면 가운데에 고정되어 있고 둘레에 RING만큼의 빈 테두리가 보인다.
+// 편집 영역: 사진 틀(잘라내기 영역)은 고정되어 있고, RING이 0보다 크면 둘레에 그만큼의 빈 테두리가 보인다.
 // 스크롤(밀기·휠)하면 틀은 그대로이고 사진이 틀 아래에서 움직인다. 틀 밖으로 잘린 부분은 테두리 쪽에 흐리게 보인다.
-const RING = 0.07;
+const RING = 0; // 시안처럼 사진이 화면 폭에 꽉 차게 보인다(빈 테두리 없음)
 const STAGE_PCT = 100 / (1 + 2 * RING); // 보이는 편집 영역 대비 사진 틀의 크기(%)
 const STAGE_OFFSET_PCT = (RING / (1 + 2 * RING)) * 100; // 사진 틀의 왼쪽·위 위치(%)
 
@@ -1107,8 +1107,8 @@ export default function DualShot() {
       {editing && (
         <div className="flex flex-col gap-3 pb-16">
           {/* 사진을 위에 고정해 두고, 아이콘 탭은 사진 위에 얹어 사진이 작아지지 않게 한다. */}
-          <div className="sticky top-0 z-20 -mx-4 -mt-6 bg-background pb-2">
-            <div className="mx-auto mb-2 flex h-14 max-w-xl items-center justify-between border-b px-4">
+          <div className="sticky top-0 z-20 -mx-4 -mt-6 bg-background">
+            <div className="mx-auto flex h-14 max-w-xl items-center justify-between border-b px-4">
               <button
                 type="button"
                 onClick={() => {
@@ -1127,7 +1127,7 @@ export default function DualShot() {
                 게시
               </button>
             </div>
-            <div className="relative mx-auto w-[min(100%,calc(46dvh*0.75))]">
+            <div className="relative w-full">
               {/* 편집 영역. 사진 틀(잘라내기 영역)은 고정이고, 틀 바깥의 빈 테두리를 밀거나
                   휠로 스크롤하면 사진이 틀 아래에서 움직인다. 사진·조절점·글자를 만지면 편집이다. */}
               <div
