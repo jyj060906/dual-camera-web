@@ -21,7 +21,7 @@ export default function Avatar({ person, size = 40 }: { person: Person; size?: n
     <span
       aria-hidden
       style={style}
-      className="flex shrink-0 items-center justify-center rounded-full bg-pink-100 font-medium text-pink-600"
+      className="flex shrink-0 items-center justify-center rounded-full border font-extrabold"
     >
       {displayName(person).slice(0, 1).toUpperCase()}
     </span>
