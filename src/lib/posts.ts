@@ -138,8 +138,3 @@ export async function deletePost(post: Pick<Post, "id" | "imagePath">): Promise<
   // 정책이 없으면 오류 없이 0개가 지워진다.
   if (rm.error || !rm.data?.length) console.error("[deletePost] 이미지 파일이 지워지지 않았어요. 버킷 DELETE 정책을 확인하세요:", rm.error);
 }
-
-export async function saveOrder(ids: string[]): Promise<void> {
-  const res = await getSupabase().rpc("reorder_my_posts", { ids });
-  if (res.error) throw new Error(res.error.message);
-}
