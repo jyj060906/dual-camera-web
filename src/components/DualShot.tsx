@@ -3,9 +3,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { TextureLayers, type TextureId } from "./textures";
 import { AdjustIcon, CropIcon, FilterIcon, FrameIcon, ResizeIcon, TextIcon } from "./icons";
-import CompositionBoard from "./CompositionBoard";
 import PublishPanel from "./PublishPanel";
 import CameraHelp from "./CameraHelp";
+import Logo from "./Logo";
 import {
   applyZoom,
   detectWide,
@@ -43,12 +43,10 @@ import {
   timestampName,
 } from "@/lib/exportImage";
 import {
-  COMPOSITIONS,
   FILTERS,
   FONTS,
   STAMPS,
   DEFAULT_BORDER,
-  FRAMES,
   NO_ADJUST,
   NO_XFORM,
   XFORM_SCALE_MAX,
@@ -59,7 +57,6 @@ import {
   textShadowCss,
   type Adjust,
   type Border,
-  type Composition,
   type FilterId,
   type Frame,
   type Slot,
@@ -161,9 +158,9 @@ function innerShapeStyle(frame: Frame, border: Border): React.CSSProperties {
 
 const MAX_TEXT_LENGTH = 120;
 
-// 편집 영역: 사진 틀(잘라내기 영역)은 화면 가운데에 고정되어 있고 둘레에 RING만큼의 빈 테두리가 보인다.
+// 편집 영역: 사진 틀(잘라내기 영역)은 고정되어 있고, RING이 0보다 크면 둘레에 그만큼의 빈 테두리가 보인다.
 // 스크롤(밀기·휠)하면 틀은 그대로이고 사진이 틀 아래에서 움직인다. 틀 밖으로 잘린 부분은 테두리 쪽에 흐리게 보인다.
-const RING = 0.07;
+const RING = 0; // 시안처럼 사진이 화면 폭에 꽉 차게 보인다(빈 테두리 없음)
 const STAGE_PCT = 100 / (1 + 2 * RING); // 보이는 편집 영역 대비 사진 틀의 크기(%)
 const STAGE_OFFSET_PCT = (RING / (1 + 2 * RING)) * 100; // 사진 틀의 왼쪽·위 위치(%)
 
@@ -190,9 +187,7 @@ export default function DualShot() {
   const [cameraErr, setCameraErr] = useState<CameraProblem | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const inApp = useSyncExternalStore(() => () => undefined, isInAppBrowser, () => false);
-  const [frame, setFrame] = useState<Frame>("rounded");
-  const [composition, setComposition] = useState<Composition>("overlay");
-  const [caption, setCaption] = useState("");
+  const [frame] = useState<Frame>("rounded");
   const [border, setBorder] = useState<Border>(DEFAULT_BORDER);
   const [adjust, setAdjust] = useState<Record<Slot, Adjust>>({
     big: NO_ADJUST,
@@ -289,6 +284,12 @@ export default function DualShot() {
   // 두 장을 다 찍으면 먼저 확인 화면을 보여 준다. "꾸미기"를 눌러야 편집 화면으로 간다.
   const [confirmed, setConfirmed] = useState(false);
   const editing = Boolean(bothTaken) && confirmed;
+  // 편집 중에는 하단 메뉴를 숨긴다. 화면을 벗어나면 다시 보인다.
+  useEffect(() => {
+    if (!editing) return;
+    document.documentElement.setAttribute("data-hide-nav", "");
+    return () => document.documentElement.removeAttribute("data-hide-nav");
+  }, [editing]);
   const aspect = smallAspect;
 
   const wide = wideMap[facing] ?? null;
@@ -494,13 +495,9 @@ export default function DualShot() {
     setSelectedText(id);
   }
 
-  // 스탬프는 겹치기에서는 사진 위에 얹히는 흰 글씨, 다른 구성에서는 흰 바탕 위의 검정 글씨로 넣는다.
+  // 스탬프는 사진 위에 얹히는 흰 글씨로 넣는다.
   function addStamp(text: string) {
-    addText(
-      composition === "overlay"
-        ? { text }
-        : { text, color: "#000000", weight: 500, size: 6, shadowAlpha: 0 },
-    );
+    addText({ text });
   }
 
   function updateText(id: number, patch: Partial<TextItem>) {
@@ -517,8 +514,6 @@ export default function DualShot() {
       filters,
       textures,
       xform,
-      composition,
-      caption,
       frame,
       border,
       smallSize,
@@ -686,7 +681,7 @@ export default function DualShot() {
       const selectOnly = target !== editSlot;
       const next: Gesture = {
         target,
-        mode: selectOnly ? "select" : composition === "overlay" && target === "small" ? "frame" : "content",
+        mode: selectOnly ? "select" : target === "small" ? "frame" : "content",
         moved: false,
         start: { x: e.clientX, y: e.clientY },
         origin: smallPos,
@@ -822,7 +817,7 @@ export default function DualShot() {
   // 큰 사진은 가운데를 기준으로 비율을 유지하며 확대·축소만 된다. 사진 틀의 화면 위치는 DOM에서 직접 재서 쓴다(프레임·구성마다 달라서).
   const showHandles = editing && tab !== "text";
   // 겹치기 구성의 작은 사진은 프레임 자체의 크기·모양을, 그 밖에는 프레임 안의 사진을 바꾼다.
-  const frameHandles = composition === "overlay" && editSlot === "small";
+  const frameHandles = editSlot === "small";
   type HandleBox = { left: number; top: number; width: number; height: number; vw: number; vh: number };
   const [handleBox, setHandleBox] = useState<HandleBox | null>(null);
   const [, bumpLayout] = useState(0);
@@ -925,33 +920,29 @@ export default function DualShot() {
       </svg>
       {screenFlash && <div className="fixed inset-0 z-50 bg-white" aria-hidden="true" />}
       {!bothTaken && (
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-3 text-sm">
-            <span>
-              {SHOT_LABEL[slot]} 사진 · {facing === "environment" ? "후면" : "전면"}
-            </span>
-            {isMobile && (
-              <button
-                onClick={toggleFacing}
-                aria-label={`카메라를 ${facing === "user" ? "후면" : "전면"}으로 바꾸기`}
-                className="h-11 border px-3 text-sm"
-              >
-                ⟲ {facing === "user" ? "후면으로" : "전면으로"}
-              </button>
-            )}
+        <div className="-mx-4 -my-6 flex h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] flex-col [container-type:size]">
+          {/* 머리글: 로고 + 지금 몇 번째 사진인지. 남는 높이는 이 칸이 가져가고, 내용은 아래 선에 붙인다. */}
+          <div className="flex min-h-[75px] flex-1 items-end justify-between pb-2 pl-0 pr-4">
+            <h1 className="-mb-1 ml-0.5">
+              <Logo />
+            </h1>
+            <p className="flex items-baseline gap-1.5" aria-live="polite">
+              <span className="text-[28px] leading-none" style={{ fontFamily: "var(--font-anton), sans-serif" }}>
+                {slot === "big" ? 1 : 2}/2
+              </span>
+              <span className="text-xs font-bold">{facing === "environment" ? "후면" : "전면"} 촬영</span>
+            </p>
           </div>
-          {/* 방금 찍은 첫 사진을 바로 확인하고, 마음에 안 들면 그 사진만 다시 찍는다. */}
-          {slot === "small" && photos.big && (
-            <div className="flex items-center gap-3 text-sm">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={photos.big} alt="첫 번째 사진" className="h-16 w-12 flex-none bg-[#F2F2F2] object-cover" />
-              <span className="flex-1">첫 번째 사진 찍음</span>
-              <button onClick={() => retake("big")} className="h-11 border px-3">
-                첫 번째 다시 찍기
-              </button>
-            </div>
-          )}
-          <div className="relative aspect-[3/4] overflow-hidden rounded-2xl bg-black">
+          <div
+            className="relative mx-auto w-auto flex-none overflow-hidden border-y bg-black"
+            style={{ height: "min(133.333cqw, calc(100cqh - 75px - 120px))", aspectRatio: "3 / 4" }}
+          >
+            {(cameraErr || error) && (
+              <div className="absolute inset-x-0 top-0 z-30 flex flex-col gap-2 bg-background p-3 text-foreground">
+                <CameraHelp inApp={inApp} problem={cameraErr} onRetry={() => setRetryCount((n) => n + 1)} />
+                {error && <p className="text-sm text-red-500">{error}</p>}
+              </div>
+            )}
             {auto && auto.slot === slot && (
               <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-black/25 text-white">
                 <span className="text-8xl font-medium leading-none" aria-live="assertive">
@@ -972,12 +963,12 @@ export default function DualShot() {
                 aria-pressed={flashOn}
                 aria-label={flashOn ? "플래시 끄기" : "플래시 켜기"}
                 title={facing === "environment" && !torchOk ? "이 기기는 후면 플래시를 지원하지 않아요" : flashOn ? "플래시 켜짐" : "플래시 꺼짐"}
-                className={`absolute right-2 top-2 z-20 flex h-11 w-11 items-center justify-center border ${
+                className={`absolute right-3 top-3 z-20 flex h-11 w-11 items-center justify-center rounded-full border ${
                   facing === "environment" && !torchOk
                     ? "border-[#767676] bg-black/40 text-[#767676]"
                     : flashOn
-                      ? "border-black bg-white text-black"
-                      : "border-white bg-black/40 text-white"
+                      ? "border-white bg-white text-black"
+                      : "border-white bg-black/55 text-white"
                 }`}
               >
                 <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill={flashOn ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
@@ -1040,14 +1031,51 @@ export default function DualShot() {
               </div>
             )}
           </div>
-          <CameraHelp inApp={inApp} problem={cameraErr} onRetry={() => setRetryCount((n) => n + 1)} />
-          {error && <p className="text-sm text-red-500">{error}</p>}
-          <button
-            onClick={capture}
-            className="rounded-none bg-pink-500 py-3 font-medium text-background"
-          >
-            {SHOT_LABEL[slot]} 사진 촬영
-          </button>
+          {/* 조작 줄: 전환 · 셔터 · 다음(또는 첫) 사진 칸 */}
+          <div className="grid h-[120px] grid-cols-[1fr_auto_1fr] items-center px-6">
+            <div className="flex flex-col items-center gap-1.5 justify-self-start">
+              {isMobile ? (
+                <>
+                  <button
+                    onClick={toggleFacing}
+                    aria-label={`카메라를 ${facing === "user" ? "후면" : "전면"}으로 바꾸기`}
+                    className="flex h-[52px] w-[52px] items-center justify-center rounded-full border"
+                  >
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M4 11a8 8 0 0 1 14-4.5L20 9M20 13a8 8 0 0 1-14 4.5L4 15" />
+                      <path d="M20 4v5h-5M4 20v-5h5" />
+                    </svg>
+                  </button>
+                  <span className="text-[11px] font-bold">전환</span>
+                </>
+              ) : null}
+            </div>
+            <button onClick={capture} aria-label={`${SHOT_LABEL[slot]} 사진 촬영`} className="flex h-[88px] w-[88px] items-center justify-center rounded-full border-[3px] p-[5px]">
+              <span className="h-full w-full rounded-full bg-foreground" />
+            </button>
+            <div className="flex flex-col items-center gap-1.5 justify-self-end">
+              {slot === "small" && photos.big ? (
+                <>
+                  <button onClick={() => retake("big")} aria-label="첫 번째 다시 찍기" className="h-[52px] w-[40px] overflow-hidden rounded-md border">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={photos.big} alt="첫 번째 사진" className="h-full w-full object-cover" />
+                  </button>
+                  <span className="text-[11px] font-bold">다시 찍기</span>
+                </>
+              ) : (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="flex h-[52px] w-[40px] items-center justify-center rounded-md border border-dashed text-xl"
+                    style={{ fontFamily: "var(--font-anton), sans-serif" }}
+                  >
+                    2
+                  </span>
+                  <span className="text-[11px] font-bold">{facing === "environment" ? "전면" : "후면"}</span>
+                </>
+              )}
+            </div>
+          </div>
         </div>
       )}
 
@@ -1080,29 +1108,32 @@ export default function DualShot() {
       )}
 
       {editing && (
-        <div className="flex flex-col gap-3 pb-16">
-          {/* 사진을 위에 고정해 두고, 아이콘 탭은 사진 위에 얹어 사진이 작아지지 않게 한다. */}
-          <div className="sticky top-0 z-20 -mx-4 bg-background px-4 pb-2 pt-2 shadow-sm">
-            <div className="mx-auto mb-1 flex max-w-xl items-center justify-between">
+        <div className="fixed inset-0 z-10 flex flex-col bg-background">
+          {/* 화면 전체를 쓴다: 위에 머리글, 그 아래 사진, 맨 아래에 도구 패널과 도구 탭. 남는 높이는 머리글 칸이 가져간다. */}
+          <div className="flex min-h-0 flex-1 flex-col [container-type:size]">
+            <div className="flex min-h-16 flex-1 items-end border-b">
+            <div className="mx-auto flex h-16 w-full max-w-xl items-center justify-between px-4">
               <button
                 type="button"
                 onClick={() => {
                   retake("big");
                   retake("small");
                 }}
-                className="flex min-h-11 items-center gap-1 text-[15px] font-bold"
+                className="flex min-h-11 items-center gap-1 text-base font-bold"
               >
                 <span aria-hidden>‹</span> 다시 찍기
               </button>
               <button
                 type="button"
                 onClick={() => setTab("save")}
-                className={`h-10 px-5 text-[15px] font-extrabold ${tab === "save" ? "bg-sel text-sel-ink ring-1 ring-foreground" : "bg-foreground text-background"}`}
+                className={`h-11 px-6 text-base font-extrabold ${tab === "save" ? "bg-sel text-sel-ink ring-1 ring-foreground" : "bg-foreground text-background"}`}
               >
-                저장·게시
+                게시
               </button>
             </div>
-            <div className="relative mx-auto w-[min(100%,calc(46dvh*0.75))]">
+            </div>
+            {/* 사진은 화면 폭에 꽉 차게(3:4). 남는 높이는 위쪽 머리글 칸이 가져간다. */}
+            <div className="relative mx-auto flex-none" style={{ height: "min(133.333cqw, calc(100cqh - 4rem))", aspectRatio: "3 / 4" }}>
               {/* 편집 영역. 사진 틀(잘라내기 영역)은 고정이고, 틀 바깥의 빈 테두리를 밀거나
                   휠로 스크롤하면 사진이 틀 아래에서 움직인다. 사진·조절점·글자를 만지면 편집이다. */}
               <div
@@ -1114,214 +1145,197 @@ export default function DualShot() {
                 className="relative aspect-[3/4] w-full overflow-hidden overscroll-contain bg-[#F2F2F2]"
                 style={{ touchAction: "none" }}
               >
-              {composition === "overlay" && (
-                // 틀 밖으로 잘린 큰 사진 부분을 흐리게 보여 준다(저장되는 이미지는 틀 안쪽뿐이다).
+                {/* 틀 밖으로 잘린 큰 사진 부분을 흐리게 보여 준다(저장되는 이미지는 틀 안쪽뿐이다). */}
+                  <div
+                    aria-hidden
+                    className="pointer-events-none absolute [container-type:size]"
+                    style={{ left: `${STAGE_OFFSET_PCT}%`, top: `${STAGE_OFFSET_PCT}%`, width: `${STAGE_PCT}%`, aspectRatio: "3 / 4" }}
+                  >
+                    <PhotoImg
+                      src={photos.big!}
+                      alt=""
+                      ratio={ratio.big}
+                      xform={xform.big}
+                      filter={filterOf(adjust.big, filters.big)}
+                      opacity={0.35}
+                    />
+                  </div>
                 <div
-                  aria-hidden
-                  className="pointer-events-none absolute [container-type:size]"
-                  style={{ left: `${STAGE_OFFSET_PCT}%`, top: `${STAGE_OFFSET_PCT}%`, width: `${STAGE_PCT}%`, aspectRatio: "3 / 4" }}
-                >
-                  <PhotoImg
-                    src={photos.big!}
-                    alt=""
-                    ratio={ratio.big}
-                    xform={xform.big}
-                    filter={filterOf(adjust.big, filters.big)}
-                    opacity={0.35}
-                  />
-                </div>
-              )}
-              <div
-                ref={stageRef}
-                onPointerDown={onStageDown}
-                onPointerMove={onStageMove}
-                onPointerUp={onStageUp}
-                onPointerCancel={(e) => onStageUp(e, true)}
-                className="absolute overflow-hidden rounded-2xl bg-zinc-200 [container-type:inline-size]"
-                style={{
-                  left: `${STAGE_OFFSET_PCT}%`,
-                  top: `${STAGE_OFFSET_PCT}%`,
-                  width: `${STAGE_PCT}%`,
-                  aspectRatio: "3 / 4",
-                  touchAction: "none",
-                }}
-              >
-                {composition !== "overlay" ? (
-                  <CompositionBoard
-                    composition={composition}
-                    photos={{ big: photos.big!, small: photos.small! }}
-                    adjust={adjust}
-                    filters={filters}
-                    textures={textures}
-                    xform={xform}
-                    ratio={ratio}
-                    caption={caption}
-                  />
-                ) : (
-                  <>
-                <div data-photo="big" data-photo-box="big" className="absolute inset-0 overflow-hidden bg-white [container-type:size]">
-                  <PhotoImg
-                    src={photos.big!}
-                    alt="큰 사진"
-                    ratio={ratio.big}
-                    xform={xform.big}
-                    filter={filterOf(adjust.big, filters.big)}
-                  />
-                  <TextureLayers active={textures.big} />
-                </div>
-                <div
-                  data-photo="small"
-                  className="absolute cursor-grab drop-shadow-lg"
+                  ref={stageRef}
+                  onPointerDown={onStageDown}
+                  onPointerMove={onStageMove}
+                  onPointerUp={onStageUp}
+                  onPointerCancel={(e) => onStageUp(e, true)}
+                  className="absolute overflow-hidden rounded-2xl bg-zinc-200 [container-type:inline-size]"
                   style={{
-                    width: `${smallSize}%`,
-                    aspectRatio: aspect,
-                    left: `${smallPos.x}%`,
-                    top: `${smallPos.y}%`,
+                    left: `${STAGE_OFFSET_PCT}%`,
+                    top: `${STAGE_OFFSET_PCT}%`,
+                    width: `${STAGE_PCT}%`,
+                    aspectRatio: "3 / 4",
+                    touchAction: "none",
                   }}
                 >
+                  <div data-photo="big" data-photo-box="big" className="absolute inset-0 overflow-hidden bg-white [container-type:size]">
+                    <PhotoImg
+                      src={photos.big!}
+                      alt="큰 사진"
+                      ratio={ratio.big}
+                      xform={xform.big}
+                      filter={filterOf(adjust.big, filters.big)}
+                    />
+                    <TextureLayers active={textures.big} />
+                  </div>
                   <div
-                    className="h-full w-full overflow-hidden"
-                    style={shapeStyle(frame, border)}
+                    data-photo="small"
+                    className="absolute cursor-grab drop-shadow-lg"
+                    style={{
+                      width: `${smallSize}%`,
+                      aspectRatio: aspect,
+                      left: `${smallPos.x}%`,
+                      top: `${smallPos.y}%`,
+                    }}
                   >
                     <div
-                      data-photo-box="small"
-                      className="relative h-full w-full overflow-hidden [container-type:size]"
-                      style={{ background: border.on ? border.color : "white", ...innerShapeStyle(frame, border) }}
+                      className="h-full w-full overflow-hidden"
+                      style={shapeStyle(frame, border)}
                     >
-                      <PhotoImg
-                        src={photos.small!}
-                        alt="작은 사진"
-                        ratio={ratio.small}
-                        xform={xform.small}
-                        filter={filterOf(adjust.small, filters.small)}
-                      />
-                      <TextureLayers active={textures.small} />
+                      <div
+                        data-photo-box="small"
+                        className="relative h-full w-full overflow-hidden [container-type:size]"
+                        style={{ background: border.on ? border.color : "white", ...innerShapeStyle(frame, border) }}
+                      >
+                        <PhotoImg
+                          src={photos.small!}
+                          alt="작은 사진"
+                          ratio={ratio.small}
+                          xform={xform.small}
+                          filter={filterOf(adjust.small, filters.small)}
+                        />
+                        <TextureLayers active={textures.small} />
+                      </div>
                     </div>
                   </div>
-                </div>
-                  </>
-                )}
-                {texts.map((t) => {
-                  const style: React.CSSProperties = {
-                    left: `${t.x}%`,
-                    top: `${t.y}%`,
-                    fontSize: `${t.size}cqw`,
-                    fontFamily: fontCss(t.font),
-                    fontWeight: t.weight,
-                    transform: `scale(${t.scaleX / 100}, ${t.scaleY / 100})`,
-                    transformOrigin: "0 0",
-                    color: t.color,
-                    textShadow: textShadowCss(t),
-                  };
-                  if (editingText === t.id) {
-                    // 사진 위에서 바로 고치는 중. Enter는 줄바꿈이고, Esc나 바깥을 누르면 끝난다.
-                    // 숨은 span이 글자 크기만큼 칸을 늘려 textarea가 내용에 맞게 커진다.
+                  {texts.map((t) => {
+                    const style: React.CSSProperties = {
+                      left: `${t.x}%`,
+                      top: `${t.y}%`,
+                      fontSize: `${t.size}cqw`,
+                      fontFamily: fontCss(t.font),
+                      fontWeight: t.weight,
+                      transform: `scale(${t.scaleX / 100}, ${t.scaleY / 100})`,
+                      transformOrigin: "0 0",
+                      color: t.color,
+                      textShadow: textShadowCss(t),
+                    };
+                    if (editingText === t.id) {
+                      // 사진 위에서 바로 고치는 중. Enter는 줄바꿈이고, Esc나 바깥을 누르면 끝난다.
+                      // 숨은 span이 글자 크기만큼 칸을 늘려 textarea가 내용에 맞게 커진다.
+                      return (
+                        <div
+                          key={t.id}
+                          data-text
+                          data-text-id={t.id}
+                          className="absolute grid outline-2 outline-pink-500"
+                          style={style}
+                        >
+                          <span
+                            aria-hidden
+                            className="invisible col-start-1 row-start-1 whitespace-pre leading-tight"
+                          >
+                            {t.text + "\n "}
+                          </span>
+                          <textarea
+                            autoFocus
+                            wrap="off"
+                            rows={1}
+                            aria-label="텍스트 직접 수정"
+                            value={t.text}
+                            maxLength={MAX_TEXT_LENGTH}
+                            onFocus={(e) => e.currentTarget.select()}
+                            onChange={(e) => updateText(t.id, { text: e.target.value })}
+                            onKeyDown={(e) => {
+                              if (e.key === "Escape") e.currentTarget.blur();
+                            }}
+                            onBlur={() => setEditingText(null)}
+                            className="col-start-1 row-start-1 m-0 resize-none overflow-hidden whitespace-pre border-0 bg-transparent p-0 leading-tight outline-none"
+                            style={{
+                              font: "inherit",
+                              color: "inherit",
+                              textShadow: "inherit",
+                              width: 0, // 기본 너비가 상자를 넓히지 않도록 하고,
+                              minWidth: "100%", // 숨은 span이 정한 칸에 맞춘다.
+                            }}
+                          />
+                        </div>
+                      );
+                    }
                     return (
                       <div
                         key={t.id}
                         data-text
                         data-text-id={t.id}
-                        className="absolute grid outline-2 outline-pink-500"
+                        onPointerDown={(e) => startTextDrag(e, t.id)}
+                        className={`absolute cursor-grab touch-none whitespace-pre leading-tight ${
+                          selectedText === t.id
+                            ? "outline-2 outline-dashed outline-pink-400"
+                            : ""
+                        }`}
                         style={style}
                       >
-                        <span
-                          aria-hidden
-                          className="invisible col-start-1 row-start-1 whitespace-pre leading-tight"
-                        >
-                          {t.text + "\n "}
-                        </span>
-                        <textarea
-                          autoFocus
-                          wrap="off"
-                          rows={1}
-                          aria-label="텍스트 직접 수정"
-                          value={t.text}
-                          maxLength={MAX_TEXT_LENGTH}
-                          onFocus={(e) => e.currentTarget.select()}
-                          onChange={(e) => updateText(t.id, { text: e.target.value })}
-                          onKeyDown={(e) => {
-                            if (e.key === "Escape") e.currentTarget.blur();
-                          }}
-                          onBlur={() => setEditingText(null)}
-                          className="col-start-1 row-start-1 m-0 resize-none overflow-hidden whitespace-pre border-0 bg-transparent p-0 leading-tight outline-none"
-                          style={{
-                            font: "inherit",
-                            color: "inherit",
-                            textShadow: "inherit",
-                            width: 0, // 기본 너비가 상자를 넓히지 않도록 하고,
-                            minWidth: "100%", // 숨은 span이 정한 칸에 맞춘다.
-                          }}
-                        />
-                      </div>
-                    );
-                  }
-                  return (
-                    <div
-                      key={t.id}
-                      data-text
-                      data-text-id={t.id}
-                      onPointerDown={(e) => startTextDrag(e, t.id)}
-                      className={`absolute cursor-grab touch-none whitespace-pre leading-tight ${
-                        selectedText === t.id
-                          ? "outline-2 outline-dashed outline-pink-400"
-                          : ""
-                      }`}
-                      style={style}
-                    >
-                      {t.text || " "}
-                    </div>
-                  );
-                })}
-              </div>
-
-              {handleBox && (
-                <>
-                  {/* 사진의 현재 모양(틀 밖까지)을 점선으로 보여 준다. */}
-                  {!frameHandles && (
-                    <div
-                      aria-hidden
-                      className="pointer-events-none absolute border border-dashed border-black"
-                      style={(() => {
-                        const box = { left: handleBox.left, top: handleBox.top, width: handleBox.width, height: handleBox.height };
-                        const cover = coverOf(box, ratio[editSlot]);
-                        const tl = cornerPoint(box, xform[editSlot], CORNERS[0], cover);
-                        const br = cornerPoint(box, xform[editSlot], CORNERS[3], cover);
-                        return { left: tl.x, top: tl.y, width: br.x - tl.x, height: br.y - tl.y };
-                      })()}
-                    />
-                  )}
-                  {CORNERS.map((c) => {
-                    const box = { left: handleBox.left, top: handleBox.top, width: handleBox.width, height: handleBox.height };
-                    const p0 = cornerPoint(box, frameHandles ? NO_XFORM : xform[editSlot], c, frameHandles ? box : coverOf(box, ratio[editSlot]));
-                    // 모서리가 편집 영역 밖으로 나가도 조절점은 안쪽 가장자리에 남겨서 잡을 수 있게 한다(사진을 밀면 실제 위치로 온다).
-                    const p = { x: Math.min(Math.max(p0.x, 14), handleBox.vw - 14), y: Math.min(Math.max(p0.y, 14), handleBox.vh - 14) };
-                    return (
-                      <div
-                        key={`${c.cx},${c.cy}`}
-                        onPointerDown={(e) => onCornerDown(e, c)}
-                        role="button"
-                        aria-label={`${SLOT_LABEL[editSlot]} ${frameHandles ? "프레임" : ""} ${c.cy < 0 ? "위" : "아래"} ${c.cx < 0 ? "왼쪽" : "오른쪽"} 모서리 조절`}
-                        className="absolute z-10 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center"
-                        style={{ left: p.x, top: p.y, touchAction: "none" }}
-                      >
-                        <span className="block h-[18px] w-[18px] rounded-full border-2 border-black bg-white shadow" />
+                        {t.text || " "}
                       </div>
                     );
                   })}
-                </>
-              )}
-              {deleteBtn && selectedText !== null && (
-                <button
-                  onClick={() => removeText(selectedText)}
-                  aria-label="선택한 텍스트 삭제"
-                  className="absolute z-20 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center"
-                  style={{ left: deleteBtn.x, top: deleteBtn.y, touchAction: "manipulation" }}
-                >
-                  <span className="flex h-5 w-5 items-center justify-center rounded-full border border-white bg-black text-[11px] leading-none text-white shadow">
-                    ✕
-                  </span>
-                </button>
-              )}
+                </div>
+
+                {handleBox && (
+                  <>
+                    {/* 사진의 현재 모양(틀 밖까지)을 점선으로 보여 준다. */}
+                    {!frameHandles && (
+                      <div
+                        aria-hidden
+                        className="pointer-events-none absolute border border-dashed border-black"
+                        style={(() => {
+                          const box = { left: handleBox.left, top: handleBox.top, width: handleBox.width, height: handleBox.height };
+                          const cover = coverOf(box, ratio[editSlot]);
+                          const tl = cornerPoint(box, xform[editSlot], CORNERS[0], cover);
+                          const br = cornerPoint(box, xform[editSlot], CORNERS[3], cover);
+                          return { left: tl.x, top: tl.y, width: br.x - tl.x, height: br.y - tl.y };
+                        })()}
+                      />
+                    )}
+                    {CORNERS.map((c) => {
+                      const box = { left: handleBox.left, top: handleBox.top, width: handleBox.width, height: handleBox.height };
+                      const p0 = cornerPoint(box, frameHandles ? NO_XFORM : xform[editSlot], c, frameHandles ? box : coverOf(box, ratio[editSlot]));
+                      // 모서리가 편집 영역 밖으로 나가도 조절점은 안쪽 가장자리에 남겨서 잡을 수 있게 한다(사진을 밀면 실제 위치로 온다).
+                      const p = { x: Math.min(Math.max(p0.x, 14), handleBox.vw - 14), y: Math.min(Math.max(p0.y, 14), handleBox.vh - 14) };
+                      return (
+                        <div
+                          key={`${c.cx},${c.cy}`}
+                          onPointerDown={(e) => onCornerDown(e, c)}
+                          role="button"
+                          aria-label={`${SLOT_LABEL[editSlot]} ${frameHandles ? "프레임" : ""} ${c.cy < 0 ? "위" : "아래"} ${c.cx < 0 ? "왼쪽" : "오른쪽"} 모서리 조절`}
+                          className="absolute z-10 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center"
+                          style={{ left: p.x, top: p.y, touchAction: "none" }}
+                        >
+                          <span className="block h-[18px] w-[18px] rounded-full border-2 border-black bg-white shadow" />
+                        </div>
+                      );
+                    })}
+                  </>
+                )}
+                {deleteBtn && selectedText !== null && (
+                  <button
+                    onClick={() => removeText(selectedText)}
+                    aria-label="선택한 텍스트 삭제"
+                    className="absolute z-20 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center"
+                    style={{ left: deleteBtn.x, top: deleteBtn.y, touchAction: "manipulation" }}
+                  >
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-white bg-black text-[11px] leading-none text-white shadow">
+                      ✕
+                    </span>
+                  </button>
+                )}
               </div>
 
               {/* 사진 옆 세로 아이콘: 크기 조절·사진 자르기 */}
@@ -1348,145 +1362,55 @@ export default function DualShot() {
             </div>
           </div>
 
-          {/* 편집 도구 탭: 화면 아래(하단 메뉴 바로 위)에 고정한다. 선택된 탭은 위쪽 굵은 선과 선택 색으로 표시한다. */}
-          <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 border-t bg-background">
-            <div role="tablist" aria-label="편집 도구" className="mx-auto flex max-w-xl">
-              {TABS.map((t) => (
-                <button
-                  key={t.id}
-                  role="tab"
-                  aria-selected={tab === t.id}
-                  onClick={() => setTab(t.id)}
-                  className={`flex h-14 flex-1 flex-col items-center justify-center gap-1 text-xs ${
-                    tab === t.id ? "bg-sel font-bold text-sel-ink shadow-[inset_0_3px_0_var(--foreground)]" : "text-gray-off"
-                  }`}
-                >
-                  <t.Icon className="h-5 w-5" />
-                  {t.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
+          <div className="max-h-[36dvh] flex-none overflow-y-auto border-t px-4 py-3">
           {tab === "layout" && (
             <div className="flex flex-col gap-3">
-            <div className="flex flex-col gap-2 text-sm">
-              <span className="text-xs text-zinc-500">구성</span>
-              <div className="flex flex-wrap gap-2">
-                {COMPOSITIONS.map((c) => (
-                  <button
-                    key={c.id}
-                    onClick={() => setComposition(c.id)}
-                    aria-pressed={composition === c.id}
-                    className={`border px-3 py-1 ${
-                      composition === c.id ? "border-pink-500 bg-sel text-sel-ink" : ""
-                    }`}
-                  >
-                    {c.label}
-                  </button>
-                ))}
+              <div className="flex items-center gap-2.5">
+                <span className="w-24 text-[13px] font-bold">작은 사진 테두리</span>
+                {(
+                  [
+                    ["#ffffff", "흰색", "bg-white text-[#0a0a0a]"],
+                    ["#0a0a0a", "검정", "bg-[#0a0a0a] text-white"],
+                  ] as const
+                ).map(([color, label, look]) => {
+                  const on = border.on && border.color.toLowerCase() === color;
+                  return (
+                    <button
+                      key={color}
+                      type="button"
+                      aria-pressed={on}
+                      // 선택된 것을 다시 누르면 테두리가 없어진다.
+                      onClick={() => setBorder((b) => (on ? { ...b, on: false } : { ...b, on: true, color }))}
+                      className={`h-11 flex-1 text-sm font-bold ${look}`}
+                      style={{ border: on ? "3px solid var(--foreground)" : "1px solid var(--foreground)" }}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
               </div>
-              {composition !== "overlay" && (
-                <>
-                  <label className="flex flex-col gap-1">
-                    <span className="text-xs text-zinc-500">캡션</span>
-                    <input
-                      value={caption}
-                      maxLength={80}
-                      onChange={(e) => setCaption(e.target.value)}
-                      placeholder="한마디 쓰기"
-                      className="h-11 border-0 border-b bg-transparent px-0 outline-none focus:border-b-2"
-                    />
-                  </label>
-                </>
-              )}
-            </div>
-            {composition === "overlay" && (
-            <>
-            <div className="flex flex-wrap gap-2 text-sm">
-              {FRAMES.map((f) => (
-                <button
-                  key={f.id}
-                  onClick={() => {
-                    setFrame(f.id);
-                    setSmallAspect(f.aspect); // 모양을 고르면 그 모양의 기본 비율로 돌아간다
-                  }}
-                  className={`rounded-none border px-3 py-1 ${
-                    frame === f.id ? "border-pink-500 bg-sel text-sel-ink" : ""
-                  }`}
-                >
-                  {f.label}
+              <div className="flex gap-2 text-xs">
+                <button onClick={swap} className="flex-1 border py-2">
+                  큰/작은 사진 바꾸기
                 </button>
-              ))}
-            </div>
-
-            <div className="flex flex-col gap-2 rounded-xl border p-3 text-sm">
-              <button
-                onClick={() => setBorder((b) => ({ ...b, on: !b.on }))}
-                aria-pressed={border.on}
-                className={`rounded-lg border py-1 ${
-                  border.on ? "border-pink-500 bg-sel text-sel-ink" : ""
-                }`}
-              >
-                띠지(흰 테두리) {border.on ? "끄기" : "켜기"}
-              </button>
-              {border.on && (
-                <>
-                  <label className="flex items-center gap-3">
-                    <span className="w-10">두께</span>
-                    <input
-                      type="range"
-                      min={0.5}
-                      max={10}
-                      step={0.5}
-                      value={border.thickness}
-                      onChange={(e) =>
-                        setBorder((b) => ({ ...b, thickness: Number(e.target.value) }))
-                      }
-                      className="flex-1"
-                    />
-                  </label>
-                  <label className="flex items-center gap-3">
-                    <span className="w-10">색</span>
-                    <input
-                      type="color"
-                      value={border.color}
-                      onChange={(e) =>
-                        setBorder((b) => ({ ...b, color: e.target.value }))
-                      }
-                      className="h-9 w-12 cursor-pointer border border-foreground bg-background p-0.5"
-                    />
-                  </label>
-                </>
-              )}
-            </div>
-
-            </>
-            )}
-
-            <div className="flex gap-2 text-sm">
-              <button onClick={swap} className="flex-1 rounded-lg border py-2">
-                큰/작은 사진 바꾸기
-              </button>
-              <button
-                onClick={() => retake("big")}
-                className="flex-1 rounded-lg border py-2"
-              >
-                큰 사진 다시 찍기
-              </button>
-              <button
-                onClick={() => retake("small")}
-                className="flex-1 rounded-lg border py-2"
-              >
-                작은 사진 다시 찍기
-              </button>
-            </div>
-
+                <button
+                  onClick={() => retake("big")}
+                  className="flex-1 border py-2"
+                >
+                  큰 사진 다시 찍기
+                </button>
+                <button
+                  onClick={() => retake("small")}
+                  className="flex-1 border py-2"
+                >
+                  작은 사진 다시 찍기
+                </button>
+              </div>
             </div>
           )}
 
           {tab === "filter" && (
-            <div className="flex flex-col gap-2 rounded-xl border p-3 text-sm">
+            <div className="flex flex-col gap-3 text-sm">
               <div className="flex gap-2">
                 {(["big", "small"] as Slot[]).map((sl) => (
                   <button
@@ -1500,25 +1424,34 @@ export default function DualShot() {
                   </button>
                 ))}
               </div>
-              <div className="hscroll -mx-3 flex gap-2 px-3 pb-1">
-                {FILTERS.map((f) => (
-                  <button
-                    key={f.id}
-                    onClick={() => setFilters((p) => ({ ...p, [editSlot]: f.id }))}
-                    aria-pressed={filters[editSlot] === f.id}
-                    className={`h-11 shrink-0 whitespace-nowrap rounded-none border px-4 ${
-                      filters[editSlot] === f.id ? "border-pink-500 bg-sel text-sel-ink" : ""
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
+              <div className="hscroll flex gap-2.5 pb-1">
+                {FILTERS.map((f) => {
+                  const on = filters[editSlot] === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      onClick={() => setFilters((p) => ({ ...p, [editSlot]: f.id }))}
+                      aria-pressed={on}
+                      className="flex w-14 shrink-0 flex-col items-center gap-[5px] border-0 text-xs"
+                      style={{ color: on ? "var(--foreground)" : "var(--gray-text)" }}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={photos[editSlot]!}
+                        alt=""
+                        className="block h-[52px] w-[52px] object-cover"
+                        style={{ filter: f.effect || undefined, border: on ? "3px solid var(--foreground)" : "1px solid var(--gray-line)" }}
+                      />
+                      {f.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
 
           {tab === "adjust" && (
-            <div className="flex flex-col gap-2 rounded-xl border p-3 text-sm">
+            <div className="flex flex-col gap-3 text-sm">
               <div className="flex gap-2">
                 {(["big", "small"] as Slot[]).map((sl) => (
                   <button
@@ -1566,7 +1499,7 @@ export default function DualShot() {
           )}
 
           {tab === "size" && (
-            <div className="flex flex-col gap-2 rounded-xl border p-3 text-sm">
+            <div className="flex flex-col gap-3 text-sm">
               <div className="flex gap-2">
                 {(["big", "small"] as Slot[]).map((sl) => (
                   <button
@@ -1607,7 +1540,7 @@ export default function DualShot() {
           )}
 
           {tab === "crop" && (
-            <div className="flex flex-col gap-2 rounded-xl border p-3 text-sm">
+            <div className="flex flex-col gap-3 text-sm">
               <div className="flex gap-2">
                 {(["big", "small"] as Slot[]).map((sl) => (
                   <button
@@ -1653,7 +1586,7 @@ export default function DualShot() {
           )}
 
           {tab === "text" && (
-            <div className="flex flex-col gap-2 rounded-xl border p-3 text-sm">
+            <div className="flex flex-col gap-3 text-sm">
               <button
                 onClick={() => addText()}
                 className="rounded-lg border border-pink-500 py-1 text-pink-600"
@@ -1880,7 +1813,7 @@ export default function DualShot() {
           )}
 
           {tab === "save" && (
-            <div className="flex flex-col gap-2 rounded-xl border p-3 text-sm">
+            <div className="flex flex-col gap-3 text-sm">
               <div className="flex items-center gap-2">
                 <span className="w-16">저장 형식</span>
                 {(["jpg", "png"] as const).map((f) => (
@@ -1912,6 +1845,27 @@ export default function DualShot() {
               <PublishPanel makeImage={() => renderBlob("image/jpeg")} />
             </div>
           )}
+          </div>
+
+          {/* 편집 도구 탭: 화면 아래(하단 메뉴 바로 위)에 고정한다. 선택된 탭은 위쪽 굵은 선과 선택 색으로 표시한다. */}
+          <div className="flex-none border-t bg-background pb-[env(safe-area-inset-bottom)]">
+            <div role="tablist" aria-label="편집 도구" className="mx-auto flex max-w-xl">
+              {TABS.map((t) => (
+                <button
+                  key={t.id}
+                  role="tab"
+                  aria-selected={tab === t.id}
+                  onClick={() => setTab(t.id)}
+                  className={`flex h-14 flex-1 flex-col items-center justify-center gap-1 text-xs ${
+                    tab === t.id ? "bg-sel font-bold text-sel-ink shadow-[inset_0_3px_0_var(--foreground)]" : "text-gray-off"
+                  }`}
+                >
+                  <t.Icon className="h-5 w-5" />
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       )}
     </section>

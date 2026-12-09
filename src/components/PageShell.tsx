@@ -6,11 +6,13 @@ export default function PageShell({
   children,
   backHref = "/me",
   backLabel = "나",
+  bodyClassName = "gap-4 px-4 pb-8 pt-7",
 }: {
   title: string;
   children: React.ReactNode;
   backHref?: string;
   backLabel?: string;
+  bodyClassName?: string;
 }) {
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col">
@@ -24,7 +26,7 @@ export default function PageShell({
         <h1 className="text-lg font-extrabold">{title}</h1>
         <span className="w-[70px]" aria-hidden />
       </header>
-      <div className="flex flex-1 flex-col gap-4 px-4 pb-8 pt-7">{children}</div>
+      <div className={`flex flex-1 flex-col ${bodyClassName}`}>{children}</div>
     </main>
   );
 }

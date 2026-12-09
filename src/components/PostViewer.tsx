@@ -26,6 +26,19 @@ function CommentIcon() {
   );
 }
 
+// "방금 / 2시간 전 / 어제 / 3일 전", 일주일이 넘으면 날짜
+const fmtWhen = (iso: string) => {
+  const mins = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
+  if (mins < 1) return "방금";
+  if (mins < 60) return `${mins}분 전`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}시간 전`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return "어제";
+  if (days < 7) return `${days}일 전`;
+  return fmtDate(iso);
+};
+
 const fmtDate = (iso: string) => {
   const d = new Date(iso);
   const p = (n: number) => String(n).padStart(2, "0");
@@ -61,6 +74,7 @@ export default function PostViewer({
   const userId = user?.id ?? null;
   const [likes, setLikes] = useState<Record<string, LikeState>>({});
   const [commentCounts, setCommentCounts] = useState<Record<string, number>>({});
+  const [curId, setCurId] = useState<string | null>(startId ?? null);
   const [openComments, setOpenComments] = useState<string | null>(null);
   const [reactionError, setReactionError] = useState<string | null>(null);
   // 댓글 테이블이 아직 없는 등 댓글을 쓸 수 없으면 댓글 버튼을 숨기고, 서버 오류 문구는 화면에 내지 않는다.
@@ -140,6 +154,19 @@ export default function PostViewer({
   const shownPosts = posts.filter((p) => !removed.has(p.id));
   const menuPost = menuFor ? posts.find((p) => p.id === menuFor) : undefined;
 
+  // 스크롤하면 위쪽 번호가 지금 보는 사진을 따라간다.
+  function onScrollPosts(e: React.UIEvent<HTMLDivElement>) {
+    const box = e.currentTarget;
+    const mid = box.scrollTop + box.clientHeight / 3;
+    let id: string | null = null;
+    for (const el of Array.from(box.querySelectorAll<HTMLElement>("[data-post-id]"))) {
+      if (el.offsetTop - box.offsetTop <= mid) id = el.dataset.postId ?? id;
+      else break;
+    }
+    if (id && id !== curId) setCurId(id);
+  }
+  const curIndex = shownPosts.findIndex((x) => x.id === (curId ?? shownPosts[0]?.id));
+
   const list = (
     <div className="mx-auto w-full max-w-xl">
       {menuPost && <PostMenu onClose={() => setMenuFor(null)} onDelete={() => removePost(menuPost)} />}
@@ -152,12 +179,20 @@ export default function PostViewer({
             <PostComments postId={openComments} userId={userId} onCount={onCommentCount} onClose={closeComments} />
           )}
           {shownPosts.map((p, i) => (
-            <article key={p.id} data-post-id={p.id} className={inline ? "pb-6" : "snap-start pb-6"}>
-              {p.author && (
+            <article key={p.id} data-post-id={p.id} className={inline ? "border-b pb-5 pt-4" : "snap-start border-b"} style={inline ? { borderColor: "var(--gray-line)" } : undefined}>
+              {inline && p.author && (
                 <div className="flex items-center pr-2">
-                  <Link href={p.author.username ? `/u/${p.author.username}` : "/me"} className="flex min-w-0 flex-1 items-center gap-2 px-4 py-2">
-                    <Avatar person={p.author} size={28} />
-                    <span className="truncate text-sm font-medium">{displayName(p.author)}</span>
+                  <Link href={p.author.username ? `/u/${p.author.username}` : "/me"} className={`flex min-w-0 flex-1 items-center gap-2.5 px-4 ${inline ? "pb-2.5" : "py-2"}`}>
+                    <Avatar person={p.author} size={inline ? 36 : 28} />
+                    <span className="min-w-0 leading-tight">
+                      <span className={`block truncate ${inline ? "text-sm font-bold" : "text-sm font-medium"}`}>{displayName(p.author)}</span>
+                      {inline && (
+                        <span className="block truncate text-xs" style={{ color: "var(--gray-text)" }}>
+                          {p.author.username ? `@${p.author.username} · ` : ""}
+                          {mounted ? fmtWhen(p.created_at) : ""}
+                        </span>
+                      )}
+                    </span>
                   </Link>
                   {/* 내 게시물에만 보인다 */}
                   {userId && p.authorId === userId && (
@@ -172,9 +207,52 @@ export default function PostViewer({
                 src={p.imageUrl}
                 alt={p.caption || "듀얼샷"}
                 loading={inline ? (i < 2 ? "eager" : "lazy") : Math.abs(posts.findIndex((x) => x.id === startId) - i) <= 2 ? "eager" : "lazy"}
-                className="aspect-[3/4] w-full bg-soft object-cover"
+                className={`${inline ? "aspect-[4/3]" : "aspect-[3/4]"} w-full bg-soft object-cover`}
               />
+              {!inline && (
+                <div className="flex h-[55px] items-center justify-between px-4">
+                  <span className="text-[22px] leading-none tracking-[0.04em]" style={{ fontFamily: "var(--font-anton), sans-serif" }}>
+                    ({shownPosts.length - i})
+                  </span>
+                  <div className="flex items-center gap-[18px]">
+                    {userId && (
+                      <button
+                        onClick={() => void toggleLike(p.id)}
+                        aria-pressed={likes[p.id]?.mine ?? false}
+                        aria-label={likes[p.id]?.mine ? "좋아요 취소" : "좋아요"}
+                        className="flex min-h-11 items-center gap-1.5 border-0 text-sm"
+                      >
+                        <HeartIcon filled={likes[p.id]?.mine ?? false} />
+                        좋아요{(likes[p.id]?.count ?? 0) > 0 ? ` ${likes[p.id]?.count}` : ""}
+                      </button>
+                    )}
+                    {userId && !commentsDown && (
+                      <button
+                        onClick={() => setOpenComments((cur) => (cur === p.id ? null : p.id))}
+                        aria-haspopup="dialog"
+                        aria-label="댓글"
+                        className="flex min-h-11 items-center gap-1.5 border-0 text-sm"
+                      >
+                        <CommentIcon />
+                        댓글{(commentCounts[p.id] ?? 0) > 0 ? ` ${commentCounts[p.id]}` : ""}
+                      </button>
+                    )}
+                    {userId && p.authorId === userId && (
+                      <button onClick={() => setMenuFor(p.id)} aria-label="게시물 메뉴" aria-haspopup="dialog" className="flex h-11 w-8 items-center justify-center text-xl leading-none">
+                        ⋯
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+              {!inline && p.caption && <p className="whitespace-pre-wrap px-4 pb-3 text-sm leading-normal">{p.caption}</p>}
+              {inline && (
               <div className="flex flex-col gap-1 px-4 pt-2">
+                {p.caption && (
+                  <p className="whitespace-pre-wrap text-sm leading-normal">
+                    <b>{p.author ? displayName(p.author) : ""}</b> {p.caption}
+                  </p>
+                )}
                 {userId && (
                   <div className="-ml-2 flex items-center gap-1">
                     <button
@@ -199,11 +277,8 @@ export default function PostViewer({
                     )}
                   </div>
                 )}
-                <div className="text-xs" style={{ color: "var(--gray-text)" }}>
-                  {mounted ? fmtDate(p.created_at) : ""}
-                </div>
-                {p.caption && <p className="whitespace-pre-wrap text-base leading-relaxed">{p.caption}</p>}
               </div>
+              )}
             </article>
           ))}
     </div>
@@ -224,12 +299,18 @@ export default function PostViewer({
 
   return (
     <div className="fixed inset-0 z-30 flex flex-col bg-background" role="dialog" aria-modal="true" aria-label="게시물">
-      <div className="mx-auto flex w-full max-w-xl flex-none items-center justify-between border-b px-2">
-        <button ref={closeBtn} onClick={onClose} aria-label="닫기" className="h-11 px-3 text-[15px]">
-          ← 닫기
+      <header className="mx-auto flex h-14 w-full max-w-xl flex-none items-center justify-between border-b px-4">
+        <button ref={closeBtn} onClick={onClose} aria-label="격자로 돌아가기" className="flex min-h-11 w-[72px] items-center gap-1 whitespace-nowrap border-0 text-[15px] font-bold">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M15 5l-7 7 7 7" />
+          </svg>
+          격자로
         </button>
-        <span className="truncate px-3 font-medium">{handle}</span>
-      </div>
+        <span className="text-[26px] leading-none tracking-[0.04em]" style={{ fontFamily: "var(--font-anton), sans-serif" }} aria-label={handle ?? "게시물"}>
+          {curIndex >= 0 ? `(${shownPosts.length - curIndex})` : ""}
+        </span>
+        <span className="w-[72px]" />
+      </header>
 
       {reactionError && (
         <p role="alert" className="mx-auto w-full max-w-xl flex-none px-4 py-2 text-xs text-red-600">
@@ -237,7 +318,7 @@ export default function PostViewer({
         </p>
       )}
 
-      <div ref={scroller} className="flex-1 snap-y snap-proximity overflow-y-auto overscroll-contain">
+      <div ref={scroller} onScroll={onScrollPosts} className="flex-1 snap-y snap-proximity overflow-y-auto overscroll-contain">
         {list}
       </div>
     </div>

@@ -58,9 +58,10 @@ export default function BottomNav() {
   return (
     <>
       {/* 고정된 탭이 내용을 가리지 않도록 자리를 비워 둔다 */}
-      <div aria-hidden className="h-[calc(4rem+env(safe-area-inset-bottom))] flex-none" />
+      <div aria-hidden data-bottom-nav className="h-[calc(4rem+env(safe-area-inset-bottom))] flex-none" />
       <nav
         aria-label="주요 메뉴"
+        data-bottom-nav
         className="fixed inset-x-0 bottom-0 z-20 border-t bg-background pb-[env(safe-area-inset-bottom)]"
       >
         <div className="mx-auto flex max-w-xl items-stretch">

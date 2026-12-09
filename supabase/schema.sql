@@ -330,23 +330,6 @@ drop trigger if exists posts_default_order on public.posts;
 create trigger posts_default_order before insert on public.posts
   for each row execute function public.posts_default_order();
 
--- 내 게시물 순서를 한 번에 바꾼다. ids의 앞쪽이 먼저 보인다. 내 게시물 전체를 정확히 한 번씩 담아야 한다.
-create or replace function public.reorder_my_posts(ids uuid[]) returns void
-language plpgsql security invoker as $$
-declare mine integer;
-begin
-  select count(*) into mine from public.posts where author = auth.uid();
-  if mine <> coalesce(array_length(ids, 1), 0)
-     or (select count(distinct x) from unnest(ids) x) <> mine
-     or exists (select 1 from unnest(ids) x where x not in (select id from public.posts where author = auth.uid())) then
-    raise exception 'ids must list each of my posts exactly once' using errcode = '22023';
-  end if;
-  update public.posts p set sort_order = o.ord - 1
-    from unnest(ids) with ordinality as o(id, ord)
-    where p.id = o.id and p.author = auth.uid();
-end $$;
-grant execute on function public.reorder_my_posts(uuid[]) to authenticated;
-
 -- 게시물 이미지: 비공개 저장소. 본인 폴더(posts/<내 id>/...)만 올리고 읽을 수 있다(서명된 주소로 보여 준다).
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('posts', 'posts', false, 5242880, array['image/jpeg'])
