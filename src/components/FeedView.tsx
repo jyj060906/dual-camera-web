@@ -18,11 +18,10 @@ const GRAY = "var(--gray-text)";
 const serif = {};
 const numeric = {};
 
-type ViewMode = "calendar" | "grid" | "num" | "strip";
+type ViewMode = "calendar" | "grid" | "strip";
 const VIEW_MODES: { id: ViewMode; label: string }[] = [
+  { id: "grid", label: "게시물" },
   { id: "calendar", label: "달력" },
-  { id: "grid", label: "그리드" },
-  { id: "num", label: "번호" },
   { id: "strip", label: "스트립" },
 ];
 const pad2 = (n: number) => String(n).padStart(2, "0");
@@ -48,7 +47,7 @@ function Inner() {
   const [posts, setPosts] = useState<Post[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [open, setOpen] = useState<Post | null>(null);
-  const [mode, setMode] = useState<ViewMode>("calendar");
+  const [mode, setMode] = useState<ViewMode>("grid");
 
   // 배치 편집 상태: draft가 null이 아니면 편집 중
   const [draft, setDraft] = useState<Post[] | null>(null);
@@ -231,19 +230,6 @@ function Inner() {
         </div>
       ) : !editing && mode === "calendar" ? (
         <MemoryCalendar posts={posts} onOpen={setOpen} />
-      ) : !editing && mode === "num" ? (
-        <ul className="grid grid-cols-2 gap-x-3 gap-y-5 px-5 pb-6 pt-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-          {posts.map((p, i) => (
-            <li key={p.id}>
-              <button onClick={() => setOpen(p)} className="flex w-full flex-col gap-1.5 text-left text-[13px]" aria-label={`${pad2(i + 1)}번 게시물 열기`}>
-                <span>({pad2(i + 1)})</span>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={p.imageUrl} alt={p.caption || "듀얼샷"} className="aspect-[3/4] w-full bg-soft object-cover" />
-                {p.caption && <span className="truncate" style={{ color: GRAY }}>{p.caption}</span>}
-              </button>
-            </li>
-          ))}
-        </ul>
       ) : !editing && mode === "strip" ? (
         <ul className="mx-auto flex w-full max-w-3xl flex-col px-5 pb-6 pt-1">
           {posts.map((p, i) => (
@@ -260,13 +246,22 @@ function Inner() {
             </li>
           ))}
         </ul>
+      ) : !editing ? (
+        /* 게시물 그리드(시안 그대로): 3열, 열 사이 간격 0으로 가로 끝까지 붙는 4:3 썸네일, 행 간격 28px, 아래 가운데에 (1), (2)… */
+        <ul className="grid grid-cols-3 gap-x-0 gap-y-7 pb-7 pt-[30px]">
+          {list.map((p, i) => (
+            <li key={p.id}>
+              <button onClick={() => setOpen(p)} className="block w-full text-center" aria-label={`게시물 ${i + 1} 열기`}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={p.imageUrl} alt={p.caption || "듀얼샷"} className="block aspect-[4/3] w-full bg-soft object-cover" />
+                <span className="mt-[7px] block text-[11px] font-medium leading-none">({i + 1})</span>
+              </button>
+            </li>
+          ))}
+        </ul>
       ) : (
         <ul
-          className={`grid ${
-            editing
-              ? "grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
-              : "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
-          } items-start`}
+          className="grid grid-cols-3 items-start sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
           style={{ gap: 3, paddingBottom: editing ? 150 : 24 }}
         >
           {(dragBase && draft
