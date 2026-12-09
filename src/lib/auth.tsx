@@ -10,10 +10,9 @@ export type Profile = {
   nickname: string;
   bio: string;
   avatar_url: string | null;
-  is_private: boolean;
 };
 
-export const PROFILE_COLUMNS = "id, username, nickname, bio, avatar_url, is_private";
+export const PROFILE_COLUMNS = "id, username, nickname, bio, avatar_url";
 
 type AuthState = {
   status: "loading" | "out" | "in";

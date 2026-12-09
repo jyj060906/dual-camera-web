@@ -5,33 +5,25 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import {
   acceptFriendRequest,
-  approveFollower,
   friendLinks,
-  listFollowers,
-  listFollowing,
   listFriendRequests,
   listFriends,
-  removeFollower,
   removeFriendship,
   REQUESTS_CHANGED,
   searchProfiles,
   sendFriendRequest,
-  unfollowUser,
   type FriendLink,
   type Person,
-  type Status,
 } from "@/lib/social";
 import Avatar, { displayName } from "./Avatar";
 import RequireLogin from "./RequireLogin";
 import Tabs from "./Tabs";
 
-type TabId = "friends" | "requests" | "following" | "followers";
+type TabId = "friends" | "requests";
 
 const TABS: { id: TabId; label: string }[] = [
   { id: "friends", label: "친구" },
   { id: "requests", label: "요청" },
-  { id: "following", label: "팔로잉" },
-  { id: "followers", label: "팔로워" },
 ];
 
 function PersonRow({ person, children }: { person: Person; children?: React.ReactNode }) {
@@ -131,19 +123,14 @@ function FriendsTab({ me }: { me: string }) {
 }
 
 function RequestsTab({ me }: { me: string }) {
-  const friends = useList(() => listFriendRequests(me), [me]);
-  const followers = useList(() => listFollowers(me), [me]);
-  if (!friends.data || !followers.data) {
-    return friends.error || followers.error ? <ErrorText text={friends.error ?? followers.error} /> : <Loading />;
-  }
-  const { incoming, outgoing } = friends.data;
-  const pendingFollowers = followers.data.pending;
-  const none = incoming.length + outgoing.length + pendingFollowers.length === 0;
+  const { data, error, busy, act } = useList(() => listFriendRequests(me), [me]);
+  if (!data) return error ? <ErrorText text={error} /> : <Loading />;
+  const { incoming, outgoing } = data;
 
   return (
     <div className="flex flex-col gap-4">
-      <ErrorText text={friends.error ?? followers.error} />
-      {none && <Empty text="처리할 요청이 없어요." />}
+      <ErrorText text={error} />
+      {incoming.length + outgoing.length === 0 && <Empty text="처리할 요청이 없어요." />}
 
       {incoming.length > 0 && (
         <section>
@@ -151,28 +138,10 @@ function RequestsTab({ me }: { me: string }) {
           <ul className="divide-y">
             {incoming.map((p) => (
               <PersonRow key={p.id} person={p}>
-                <button disabled={friends.busy} className={smallPrimary} onClick={() => friends.act(() => acceptFriendRequest(me, p.id))}>
+                <button disabled={busy} className={smallPrimary} onClick={() => act(() => acceptFriendRequest(me, p.id))}>
                   수락
                 </button>
-                <button disabled={friends.busy} className={small} onClick={() => friends.act(() => removeFriendship(me, p.id))}>
-                  거절
-                </button>
-              </PersonRow>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {pendingFollowers.length > 0 && (
-        <section>
-          <h3 className="text-xs font-medium text-zinc-500">팔로우 요청 (비공개 계정)</h3>
-          <ul className="divide-y">
-            {pendingFollowers.map((p) => (
-              <PersonRow key={p.id} person={p}>
-                <button disabled={followers.busy} className={smallPrimary} onClick={() => followers.act(() => approveFollower(me, p.id))}>
-                  승인
-                </button>
-                <button disabled={followers.busy} className={small} onClick={() => followers.act(() => removeFollower(me, p.id))}>
+                <button disabled={busy} className={small} onClick={() => act(() => removeFriendship(me, p.id))}>
                   거절
                 </button>
               </PersonRow>
@@ -187,7 +156,7 @@ function RequestsTab({ me }: { me: string }) {
           <ul className="divide-y">
             {outgoing.map((p) => (
               <PersonRow key={p.id} person={p}>
-                <button disabled={friends.busy} className={small} onClick={() => friends.act(() => removeFriendship(me, p.id))}>
+                <button disabled={busy} className={small} onClick={() => act(() => removeFriendship(me, p.id))}>
                   취소
                 </button>
               </PersonRow>
@@ -196,58 +165,6 @@ function RequestsTab({ me }: { me: string }) {
         </section>
       )}
     </div>
-  );
-}
-
-function FollowingTab({ me }: { me: string }) {
-  const { data, error, busy, act } = useList(() => listFollowing(me), [me]);
-  if (!data) return error ? <ErrorText text={error} /> : <Loading />;
-  const label = (s: Status) => (s === "pending" ? "요청 취소" : "언팔로우");
-  return (
-    <>
-      <ErrorText text={error} />
-      {data.length === 0 ? (
-        <Empty text="팔로우한 사람이 없어요." />
-      ) : (
-        <ul className="divide-y">
-          {data.map((p) => (
-            <PersonRow key={p.id} person={p}>
-              {p.status === "pending" && <span className="self-center text-xs text-zinc-400">요청됨</span>}
-              <button disabled={busy} className={small} onClick={() => act(() => unfollowUser(me, p.id))}>
-                {label(p.status)}
-              </button>
-            </PersonRow>
-          ))}
-        </ul>
-      )}
-    </>
-  );
-}
-
-function FollowersTab({ me }: { me: string }) {
-  const { data, error, busy, act } = useList(() => listFollowers(me), [me]);
-  if (!data) return error ? <ErrorText text={error} /> : <Loading />;
-  return (
-    <>
-      <ErrorText text={error} />
-      {data.accepted.length === 0 ? (
-        <Empty text="아직 팔로워가 없어요." />
-      ) : (
-        <ul className="divide-y">
-          {data.accepted.map((p) => (
-            <PersonRow key={p.id} person={p}>
-              <button
-                disabled={busy}
-                className={small}
-                onClick={() => confirm(`${displayName(p)}님을 팔로워에서 삭제할까요?`) && act(() => removeFollower(me, p.id))}
-              >
-                삭제
-              </button>
-            </PersonRow>
-          ))}
-        </ul>
-      )}
-    </>
   );
 }
 
@@ -391,7 +308,7 @@ function ShareProfile({ username }: { username: string }) {
 }
 
 function Inner({ me, username }: { me: string; username: string | null }) {
-  // 홈의 사람 아이콘에서 들어오면(?tab=requests) 요청 탭을 바로 연다. 이 화면은 로그인 확인 뒤에 그려져서 브라우저에서만 만들어진다.
+  // ?tab=requests로 들어오면 요청 탭을 바로 연다. 이 화면은 로그인 확인 뒤에 그려져서 브라우저에서만 만들어진다.
   const [tab, setTab] = useState<TabId>(() => {
     const t = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("tab");
     return TABS.find((x) => x.id === t)?.id ?? "friends";
@@ -403,8 +320,6 @@ function Inner({ me, username }: { me: string; username: string | null }) {
       <Tabs tabs={TABS} value={tab} onChange={setTab} />
       {tab === "friends" && <FriendsTab me={me} />}
       {tab === "requests" && <RequestsTab me={me} />}
-      {tab === "following" && <FollowingTab me={me} />}
-      {tab === "followers" && <FollowersTab me={me} />}
     </div>
   );
 }

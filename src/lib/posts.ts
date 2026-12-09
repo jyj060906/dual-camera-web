@@ -2,10 +2,17 @@ import { getSupabase } from "./supabase";
 
 export type Visibility = "public" | "friends" | "private";
 export const VISIBILITY_LABEL: Record<Visibility, string> = {
-  public: "공개",
-  friends: "친구공개",
-  private: "비공개",
+  public: "전체 공개",
+  friends: "친구만",
+  private: "나만 보기",
 };
+export const VISIBILITY_HINT: Record<Visibility, string> = {
+  public: "앱을 쓰는 누구나 볼 수 있어요",
+  friends: "나와 친구만 볼 수 있어요",
+  private: "내 프로필에서 나만 볼 수 있어요",
+};
+// 새 게시물의 기본 공개 범위
+export const DEFAULT_VISIBILITY: Visibility = "friends";
 export const CAPTION_MAX = 500;
 
 export type Post = {
@@ -78,18 +85,15 @@ export async function listPostsBy(authorId: string): Promise<Post[]> {
   return toPosts(rows as Row[]);
 }
 
-// 친구 피드: 내 글과, 서로 수락한 친구들의 글을 최신순으로 가져온다. 게시물을 올리지 않아도 볼 수 있다.
-// 어떤 글이 보이는지는 DB 규칙이 정한다(친구공개·공개 계정의 공개 글. 비공개는 본인만).
-export async function listFriendFeed(myId: string, limit = 60): Promise<Post[]> {
-  const sb = getSupabase();
-  const friends = must(await sb.from("friendships").select("requester, addressee").eq("status", "accepted"));
-  const ids = new Set<string>([myId]);
-  for (const f of friends) ids.add(f.requester === myId ? f.addressee : f.requester);
+// 홈 피드: 내가 볼 수 있는 게시물을 최신순으로 가져온다. 게시물을 올리지 않아도 볼 수 있다.
+// 누구 글이 보이는지는 DB 규칙이 정한다: 내 글, 친구의 글(전체 공개·친구만), 친구가 아닌 사람의 전체 공개 글.
+// "나만 보기" 글은 내 프로필에서만 보이므로 홈에서는 뺀다.
+export async function listHomeFeed(limit = 60): Promise<Post[]> {
   const rows = must(
-    await sb
+    await getSupabase()
       .from("posts")
       .select("id, caption, visibility, created_at, image_path, author, profile:profiles!posts_author_fkey(username, nickname, avatar_url)")
-      .in("author", [...ids])
+      .neq("visibility", "private")
       .order("created_at", { ascending: false })
       .limit(limit),
   );

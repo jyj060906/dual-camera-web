@@ -4,13 +4,13 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { errorMessage } from "@/lib/errors";
-import { listFriendFeed, type Post } from "@/lib/posts";
+import { listHomeFeed, type Post } from "@/lib/posts";
 import { UsersIcon } from "./icons";
 import PostViewer from "./PostViewer";
 import RequireLogin from "./RequireLogin";
 import { useRequestCount } from "./useRequestCount";
 
-// 홈 탭: 내 글과 친구들의 듀얼 사진을 최신순으로 보여 준다. 사진을 올리지 않아도 언제든 볼 수 있다.
+// 홈 탭: 내 글, 친구들의 글, 전체 공개 글을 최신순으로 보여 준다. 사진을 올리지 않아도 언제든 볼 수 있다.
 function Inner() {
   const { user } = useAuth();
   const userId = user?.id ?? null;
@@ -22,7 +22,7 @@ function Inner() {
     let cancelled = false;
     (async () => {
       try {
-        const list = await listFriendFeed(userId);
+        const list = await listHomeFeed();
         if (!cancelled) setPosts(list);
       } catch (e) {
         if (!cancelled) setError(errorMessage(e));
