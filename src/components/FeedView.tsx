@@ -247,14 +247,14 @@ function Inner() {
           ))}
         </ul>
       ) : !editing ? (
-        /* 게시물 그리드(시안 그대로): 3열, 열 사이 간격 0으로 가로 끝까지 붙는 4:3 썸네일, 행 간격 28px, 아래 가운데에 (1), (2)… */
+        /* 게시물 그리드(시안 그대로). 번호는 내림차순: 맨 앞(가장 최근) 게시물이 가장 큰 번호이다. 3열, 열 사이 간격 0으로 가로 끝까지 붙는 4:3 썸네일, 행 간격 28px, 아래 가운데에 (1), (2)… */
         <ul className="grid grid-cols-3 gap-x-0 gap-y-7 pb-7 pt-[30px]">
           {list.map((p, i) => (
             <li key={p.id}>
-              <button onClick={() => setOpen(p)} className="block w-full text-center" aria-label={`게시물 ${i + 1} 열기`}>
+              <button onClick={() => setOpen(p)} className="block w-full text-center" aria-label={`게시물 ${list.length - i} 열기`}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={p.imageUrl} alt={p.caption || "듀얼샷"} className="block aspect-[4/3] w-full bg-soft object-cover" />
-                <span className="mt-[7px] block text-[11px] font-medium leading-none">({i + 1})</span>
+                <span className="mt-[7px] block text-[11px] font-medium leading-none">({list.length - i})</span>
               </button>
             </li>
           ))}
