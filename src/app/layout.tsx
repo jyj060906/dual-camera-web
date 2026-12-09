@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import {
   Anton,
   Archivo_Narrow,
@@ -15,6 +15,7 @@ import "./globals.css";
 import { Suspense } from "react";
 import { AuthProvider } from "@/lib/auth";
 import BottomNav from "@/components/BottomNav";
+import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -75,6 +76,13 @@ const playfair = Playfair_Display({
 export const metadata: Metadata = {
   title: "듀얼 카메라",
   description: "전·후면 사진을 각각 찍어 합치는 듀얼샷",
+  applicationName: "Dual-Camera",
+  icons: { apple: "/icons/apple-touch-icon.png" },
+  appleWebApp: { capable: true, title: "Dual-Camera", statusBarStyle: "default" },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#0A0A0A",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -91,6 +99,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <BottomNav />
           </Suspense>
         </AuthProvider>
+        <ServiceWorkerRegister />
       </body>
     </html>
   );
