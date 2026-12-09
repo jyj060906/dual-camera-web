@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { TEXTURES, TextureLayers, type TextureId } from "./textures";
-import { AdjustIcon, LayoutIcon, SaveIcon, TextIcon } from "./icons";
+import { TextureLayers, type TextureId } from "./textures";
+import { AdjustIcon, CropIcon, FilterIcon, FrameIcon, ResizeIcon, TextIcon } from "./icons";
 import CompositionBoard from "./CompositionBoard";
 import PublishPanel from "./PublishPanel";
 import CameraHelp from "./CameraHelp";
@@ -28,6 +28,7 @@ import {
   dragFrameCorner,
   panXform,
   toZoomOnly,
+  ZOOM_ONLY_MIN,
   type Corner,
   type Cover,
   type Pt,
@@ -50,6 +51,8 @@ import {
   FRAMES,
   NO_ADJUST,
   NO_XFORM,
+  XFORM_SCALE_MAX,
+  XFORM_SCALE_MIN,
   STAR_CLIP,
   filterOf,
   fontCss,
@@ -63,6 +66,14 @@ import {
   type TextItem,
   type Xform,
 } from "@/lib/editor";
+
+// 작은 사진을 자르는 비율(너비/높이)
+const CROP_RATIOS = [
+  { label: "3:4", aspect: 3 / 4 },
+  { label: "1:1", aspect: 1 },
+  { label: "4:3", aspect: 4 / 3 },
+  { label: "9:16", aspect: 9 / 16 },
+] as const;
 
 const SLOT_LABEL: Record<Slot, string> = { big: "큰 사진", small: "작은 사진" };
 // 촬영 순서대로 배치한다: 첫 번째로 찍은 사진은 큰 사진, 두 번째로 찍은 사진은 작은 사진.
@@ -156,15 +167,15 @@ const RING = 0.07;
 const STAGE_PCT = 100 / (1 + 2 * RING); // 보이는 편집 영역 대비 사진 틀의 크기(%)
 const STAGE_OFFSET_PCT = (RING / (1 + 2 * RING)) * 100; // 사진 틀의 왼쪽·위 위치(%)
 
-// 편집 도구 탭(아이콘 + 이름).
+// 편집 도구 탭(아이콘 + 이름). 저장·게시는 위쪽 "게시" 버튼으로 들어가고, 크기 조절·자르기는 사진 옆 세로 아이콘으로 연다.
 const TABS = [
-  { id: "layout", label: "배치", Icon: LayoutIcon },
+  { id: "filter", label: "필터", Icon: FilterIcon },
   { id: "adjust", label: "보정", Icon: AdjustIcon },
   { id: "text", label: "텍스트", Icon: TextIcon },
-  { id: "save", label: "저장", Icon: SaveIcon },
+  { id: "layout", label: "프레임", Icon: FrameIcon },
 ] as const;
 
-type TabId = (typeof TABS)[number]["id"];
+type TabId = (typeof TABS)[number]["id"] | "save" | "size" | "crop";
 
 const EXPORT_SIZE_LABEL = `${EXPORT_WIDTH}×${EXPORT_HEIGHT}`;
 
@@ -201,7 +212,7 @@ export default function DualShot() {
   const [texts, setTexts] = useState<TextItem[]>([]);
   const [selectedText, setSelectedText] = useState<number | null>(null);
   const [editingText, setEditingText] = useState<number | null>(null);
-  const [tab, setTab] = useState<TabId>("layout");
+  const [tab, setTab] = useState<TabId>("filter");
   const lastTap = useRef<{ id: number; time: number } | null>(null);
   const nextTextId = useRef(1);
   const [favorites, setFavorites] = useState<string[]>(() =>
@@ -623,14 +634,6 @@ export default function DualShot() {
     target.addEventListener("pointerup", up);
   }
 
-  function toggleTexture(id: TextureId) {
-    setTextures((t) => ({
-      ...t,
-      [editSlot]: t[editSlot].includes(id)
-        ? t[editSlot].filter((x) => x !== id)
-        : [...t[editSlot], id],
-    }));
-  }
 
   // ── 사진을 손가락으로 직접 편집 ──
   // 선택 후 편집: 선택되지 않은 사진을 처음 만지면 선택만 되고, 이미 선택된 사진(조절점이 붙어 있는 사진)에서만 아래 조작이 된다.
@@ -1080,6 +1083,25 @@ export default function DualShot() {
         <div className="flex flex-col gap-3 pb-16">
           {/* 사진을 위에 고정해 두고, 아이콘 탭은 사진 위에 얹어 사진이 작아지지 않게 한다. */}
           <div className="sticky top-0 z-20 -mx-4 bg-background px-4 pb-2 pt-2 shadow-sm">
+            <div className="mx-auto mb-1 flex max-w-xl items-center justify-between">
+              <button
+                type="button"
+                onClick={() => {
+                  retake("big");
+                  retake("small");
+                }}
+                className="flex min-h-11 items-center gap-1 text-[15px] font-bold"
+              >
+                <span aria-hidden>‹</span> 다시 찍기
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab("save")}
+                className={`h-10 px-5 text-[15px] font-extrabold ${tab === "save" ? "bg-sel text-sel-ink ring-1 ring-foreground" : "bg-foreground text-background"}`}
+              >
+                저장·게시
+              </button>
+            </div>
             <div className="relative mx-auto w-[min(100%,calc(46dvh*0.75))]">
               {/* 편집 영역. 사진 틀(잘라내기 영역)은 고정이고, 틀 바깥의 빈 테두리를 밀거나
                   휠로 스크롤하면 사진이 틀 아래에서 움직인다. 사진·조절점·글자를 만지면 편집이다. */}
@@ -1302,6 +1324,27 @@ export default function DualShot() {
               )}
               </div>
 
+              {/* 사진 옆 세로 아이콘: 크기 조절·사진 자르기 */}
+              <div className="absolute right-2 top-2 z-10 flex flex-col gap-1 rounded-xl bg-black/35 p-1 backdrop-blur-sm">
+                {(
+                  [
+                    ["size", "크기 조절", ResizeIcon],
+                    ["crop", "사진 자르기", CropIcon],
+                  ] as const
+                ).map(([id, label, Icon]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-label={label}
+                    title={label}
+                    aria-pressed={tab === id}
+                    onClick={() => setTab(id)}
+                    className={`flex h-11 w-11 items-center justify-center rounded-lg ${tab === id ? "bg-white text-black shadow-sm" : "text-white/85"}`}
+                  >
+                    <Icon className="h-5 w-5" />
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -1442,6 +1485,38 @@ export default function DualShot() {
             </div>
           )}
 
+          {tab === "filter" && (
+            <div className="flex flex-col gap-2 rounded-xl border p-3 text-sm">
+              <div className="flex gap-2">
+                {(["big", "small"] as Slot[]).map((sl) => (
+                  <button
+                    key={sl}
+                    onClick={() => setEditSlot(sl)}
+                    className={`flex-1 rounded-lg border py-1 ${
+                      editSlot === sl ? "border-pink-500 bg-sel text-sel-ink" : ""
+                    }`}
+                  >
+                    {SLOT_LABEL[sl]}
+                  </button>
+                ))}
+              </div>
+              <div className="hscroll -mx-3 flex gap-2 px-3 pb-1">
+                {FILTERS.map((f) => (
+                  <button
+                    key={f.id}
+                    onClick={() => setFilters((p) => ({ ...p, [editSlot]: f.id }))}
+                    aria-pressed={filters[editSlot] === f.id}
+                    className={`h-11 shrink-0 whitespace-nowrap rounded-none border px-4 ${
+                      filters[editSlot] === f.id ? "border-pink-500 bg-sel text-sel-ink" : ""
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {tab === "adjust" && (
             <div className="flex flex-col gap-2 rounded-xl border p-3 text-sm">
               <div className="flex gap-2">
@@ -1453,37 +1528,7 @@ export default function DualShot() {
                       editSlot === sl ? "border-pink-500 bg-sel text-sel-ink" : ""
                     }`}
                   >
-                    {SLOT_LABEL[sl]} 보정
-                  </button>
-                ))}
-              </div>
-              <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1">
-                {FILTERS.map((f) => (
-                  <button
-                    key={f.id}
-                    onClick={() => setFilters((p) => ({ ...p, [editSlot]: f.id }))}
-                    className={`shrink-0 whitespace-nowrap rounded-none border px-3 py-1 ${
-                      filters[editSlot] === f.id
-                        ? "border-pink-500 bg-sel text-sel-ink"
-                        : ""
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-              <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1">
-                {TEXTURES.map((t) => (
-                  <button
-                    key={t.id}
-                    onClick={() => toggleTexture(t.id)}
-                    className={`shrink-0 whitespace-nowrap rounded-none border px-3 py-1 ${
-                      textures[editSlot].includes(t.id)
-                        ? "border-pink-500 bg-sel text-sel-ink"
-                        : ""
-                    }`}
-                  >
-                    {t.label}
+                    {SLOT_LABEL[sl]}
                   </button>
                 ))}
               </div>
@@ -1512,14 +1557,97 @@ export default function DualShot() {
                 </label>
               ))}
               <button
-                onClick={() => {
-                  setAdjust((a) => ({ ...a, [editSlot]: NO_ADJUST }));
-                  setFilters((f) => ({ ...f, [editSlot]: "none" }));
-                  setTextures((t) => ({ ...t, [editSlot]: [] }));
-                }}
+                onClick={() => setAdjust((a) => ({ ...a, [editSlot]: NO_ADJUST }))}
                 className="self-end text-zinc-500 underline"
               >
                 초기화
+              </button>
+            </div>
+          )}
+
+          {tab === "size" && (
+            <div className="flex flex-col gap-2 rounded-xl border p-3 text-sm">
+              <div className="flex gap-2">
+                {(["big", "small"] as Slot[]).map((sl) => (
+                  <button
+                    key={sl}
+                    onClick={() => setEditSlot(sl)}
+                    className={`flex-1 rounded-lg border py-1 ${
+                      editSlot === sl ? "border-pink-500 bg-sel text-sel-ink" : ""
+                    }`}
+                  >
+                    {SLOT_LABEL[sl]}
+                  </button>
+                ))}
+              </div>
+              <label className="flex items-center gap-3">
+                <span className="w-10">크기</span>
+                <input
+                  type="range"
+                  min={editSlot === "big" ? ZOOM_ONLY_MIN : XFORM_SCALE_MIN}
+                  max={XFORM_SCALE_MAX}
+                  step={0.05}
+                  value={Math.min(Math.max(xform[editSlot].sx, editSlot === "big" ? ZOOM_ONLY_MIN : XFORM_SCALE_MIN), XFORM_SCALE_MAX)}
+                  aria-label={`${SLOT_LABEL[editSlot]} 크기`}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    setXform((x) => ({ ...x, [editSlot]: { ...x[editSlot], sx: v, sy: v } }));
+                  }}
+                  className="flex-1"
+                />
+                <span className="w-12 text-right tabular-nums">{xform[editSlot].sx.toFixed(2)}×</span>
+              </label>
+              <button
+                onClick={() => setXform((x) => ({ ...x, [editSlot]: NO_XFORM }))}
+                className="self-end text-zinc-500 underline"
+              >
+                크기·위치 초기화
+              </button>
+            </div>
+          )}
+
+          {tab === "crop" && (
+            <div className="flex flex-col gap-2 rounded-xl border p-3 text-sm">
+              <div className="flex gap-2">
+                {(["big", "small"] as Slot[]).map((sl) => (
+                  <button
+                    key={sl}
+                    onClick={() => setEditSlot(sl)}
+                    className={`flex-1 rounded-lg border py-1 ${
+                      editSlot === sl ? "border-pink-500 bg-sel text-sel-ink" : ""
+                    }`}
+                  >
+                    {SLOT_LABEL[sl]}
+                  </button>
+                ))}
+              </div>
+              {editSlot === "small" ? (
+                <>
+                  <span className="text-xs text-zinc-500">자르는 비율</span>
+                  <div className="hscroll flex gap-2 pb-1">
+                    {CROP_RATIOS.map((r) => (
+                      <button
+                        key={r.label}
+                        onClick={() => setSmallAspect(r.aspect)}
+                        aria-pressed={Math.abs(smallAspect - r.aspect) < 0.01}
+                        className={`h-11 shrink-0 border px-4 ${
+                          Math.abs(smallAspect - r.aspect) < 0.01 ? "border-pink-500 bg-sel text-sel-ink" : ""
+                        }`}
+                      >
+                        {r.label}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <p className="text-xs text-zinc-500">큰 사진은 3:4로 잘려요. 두 손가락으로 확대하고, 밀어서 보이는 부분을 맞춰 주세요.</p>
+              )}
+              <p className="text-xs text-zinc-500">사진을 밀거나 확대해 틀 안에 들어올 부분을 정하면 틀 밖은 잘려요.</p>
+              <button
+                onClick={() => setXform((x) => ({ ...x, [editSlot]: NO_XFORM }))}
+                className="self-end text-zinc-500 underline"
+              >
+                크기·위치 초기화
               </button>
             </div>
           )}
