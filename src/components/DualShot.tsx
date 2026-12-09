@@ -6,6 +6,7 @@ import { AdjustIcon, CropIcon, FilterIcon, FrameIcon, ResizeIcon, TextIcon } fro
 import CompositionBoard from "./CompositionBoard";
 import PublishPanel from "./PublishPanel";
 import CameraHelp from "./CameraHelp";
+import Logo from "./Logo";
 import {
   applyZoom,
   detectWide,
@@ -925,33 +926,20 @@ export default function DualShot() {
       </svg>
       {screenFlash && <div className="fixed inset-0 z-50 bg-white" aria-hidden="true" />}
       {!bothTaken && (
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-3 text-sm">
-            <span>
-              {SHOT_LABEL[slot]} 사진 · {facing === "environment" ? "후면" : "전면"}
-            </span>
-            {isMobile && (
-              <button
-                onClick={toggleFacing}
-                aria-label={`카메라를 ${facing === "user" ? "후면" : "전면"}으로 바꾸기`}
-                className="h-11 border px-3 text-sm"
-              >
-                ⟲ {facing === "user" ? "후면으로" : "전면으로"}
-              </button>
-            )}
+        <div className="-mx-4 -mt-6 flex flex-col">
+          {/* 머리글: 로고 + 지금 몇 번째 사진인지 */}
+          <div className="flex h-[75px] items-center justify-between px-4">
+            <h1 className="-my-2.5 ml-2">
+              <Logo />
+            </h1>
+            <p className="flex items-baseline gap-1.5" aria-live="polite">
+              <span className="text-[28px] leading-none" style={{ fontFamily: "var(--font-anton), sans-serif" }}>
+                {slot === "big" ? 1 : 2}/2
+              </span>
+              <span className="text-xs font-bold">{facing === "environment" ? "후면" : "전면"} 촬영</span>
+            </p>
           </div>
-          {/* 방금 찍은 첫 사진을 바로 확인하고, 마음에 안 들면 그 사진만 다시 찍는다. */}
-          {slot === "small" && photos.big && (
-            <div className="flex items-center gap-3 text-sm">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={photos.big} alt="첫 번째 사진" className="h-16 w-12 flex-none bg-[#F2F2F2] object-cover" />
-              <span className="flex-1">첫 번째 사진 찍음</span>
-              <button onClick={() => retake("big")} className="h-11 border px-3">
-                첫 번째 다시 찍기
-              </button>
-            </div>
-          )}
-          <div className="relative aspect-[3/4] overflow-hidden rounded-2xl bg-black">
+          <div className="relative aspect-[3/4] overflow-hidden border-y bg-black">
             {auto && auto.slot === slot && (
               <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-black/25 text-white">
                 <span className="text-8xl font-medium leading-none" aria-live="assertive">
@@ -972,12 +960,12 @@ export default function DualShot() {
                 aria-pressed={flashOn}
                 aria-label={flashOn ? "플래시 끄기" : "플래시 켜기"}
                 title={facing === "environment" && !torchOk ? "이 기기는 후면 플래시를 지원하지 않아요" : flashOn ? "플래시 켜짐" : "플래시 꺼짐"}
-                className={`absolute right-2 top-2 z-20 flex h-11 w-11 items-center justify-center border ${
+                className={`absolute right-3 top-3 z-20 flex h-11 w-11 items-center justify-center rounded-full border ${
                   facing === "environment" && !torchOk
                     ? "border-[#767676] bg-black/40 text-[#767676]"
                     : flashOn
-                      ? "border-black bg-white text-black"
-                      : "border-white bg-black/40 text-white"
+                      ? "border-white bg-white text-black"
+                      : "border-white bg-black/55 text-white"
                 }`}
               >
                 <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill={flashOn ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
@@ -1040,14 +1028,57 @@ export default function DualShot() {
               </div>
             )}
           </div>
-          <CameraHelp inApp={inApp} problem={cameraErr} onRetry={() => setRetryCount((n) => n + 1)} />
-          {error && <p className="text-sm text-red-500">{error}</p>}
-          <button
-            onClick={capture}
-            className="rounded-none bg-pink-500 py-3 font-medium text-background"
-          >
-            {SHOT_LABEL[slot]} 사진 촬영
-          </button>
+          {(cameraErr || error) && (
+            <div className="flex flex-col gap-2 px-4 pt-3">
+              <CameraHelp inApp={inApp} problem={cameraErr} onRetry={() => setRetryCount((n) => n + 1)} />
+              {error && <p className="text-sm text-red-500">{error}</p>}
+            </div>
+          )}
+          {/* 조작 줄: 전환 · 셔터 · 다음(또는 첫) 사진 칸 */}
+          <div className="grid h-[120px] grid-cols-[1fr_auto_1fr] items-center px-6">
+            <div className="flex flex-col items-center gap-1.5 justify-self-start">
+              {isMobile ? (
+                <>
+                  <button
+                    onClick={toggleFacing}
+                    aria-label={`카메라를 ${facing === "user" ? "후면" : "전면"}으로 바꾸기`}
+                    className="flex h-[52px] w-[52px] items-center justify-center rounded-full border"
+                  >
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M4 11a8 8 0 0 1 14-4.5L20 9M20 13a8 8 0 0 1-14 4.5L4 15" />
+                      <path d="M20 4v5h-5M4 20v-5h5" />
+                    </svg>
+                  </button>
+                  <span className="text-[11px] font-bold">전환</span>
+                </>
+              ) : null}
+            </div>
+            <button onClick={capture} aria-label={`${SHOT_LABEL[slot]} 사진 촬영`} className="flex h-[88px] w-[88px] items-center justify-center rounded-full border-[3px] p-[5px]">
+              <span className="h-full w-full rounded-full bg-foreground" />
+            </button>
+            <div className="flex flex-col items-center gap-1.5 justify-self-end">
+              {slot === "small" && photos.big ? (
+                <>
+                  <button onClick={() => retake("big")} aria-label="첫 번째 다시 찍기" className="h-[52px] w-[40px] overflow-hidden rounded-md border">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={photos.big} alt="첫 번째 사진" className="h-full w-full object-cover" />
+                  </button>
+                  <span className="text-[11px] font-bold">다시 찍기</span>
+                </>
+              ) : (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="flex h-[52px] w-[40px] items-center justify-center rounded-md border border-dashed text-xl"
+                    style={{ fontFamily: "var(--font-anton), sans-serif" }}
+                  >
+                    2
+                  </span>
+                  <span className="text-[11px] font-bold">{facing === "environment" ? "전면" : "후면"}</span>
+                </>
+              )}
+            </div>
+          </div>
         </div>
       )}
 
