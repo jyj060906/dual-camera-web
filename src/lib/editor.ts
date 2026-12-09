@@ -12,19 +12,6 @@ export const FRAMES: { id: Frame; label: string; aspect: number }[] = [
   { id: "polaroid", label: "폴라로이드", aspect: 4 / 5 },
 ];
 
-// 이미지 전체의 구성. "overlay"는 큰 사진 위에 작은 사진을 얹는 기존 방식이고,
-// 나머지는 feed-app 시안의 프레임으로 두 사진을 빈칸 없이 모두 배치한다.
-// (작은 사진 모양인 Frame과는 별개다.) 배치는 composition.ts에서 계산해 미리보기와 저장 이미지가 함께 쓴다.
-export type Composition = "overlay" | "grid" | "num" | "type" | "stamp";
-
-export const COMPOSITIONS: { id: Composition; label: string }[] = [
-  { id: "overlay", label: "겹치기" },
-  { id: "grid", label: "그리드" },
-  { id: "num", label: "번호" },
-  { id: "type", label: "큰 글씨" },
-  { id: "stamp", label: "©" },
-];
-
 // 텍스트 스탬프: 누르면 텍스트로 추가된다.
 export const STAMPS: { id: string; label: string; text: () => string }[] = [
   { id: "copyright", label: "© 2026", text: () => `© ${new Date().getFullYear()}` },

@@ -3,7 +3,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { TextureLayers, type TextureId } from "./textures";
 import { AdjustIcon, CropIcon, FilterIcon, FrameIcon, ResizeIcon, TextIcon } from "./icons";
-import CompositionBoard from "./CompositionBoard";
 import PublishPanel from "./PublishPanel";
 import CameraHelp from "./CameraHelp";
 import Logo from "./Logo";
@@ -58,7 +57,6 @@ import {
   textShadowCss,
   type Adjust,
   type Border,
-  type Composition,
   type FilterId,
   type Frame,
   type Slot,
@@ -190,8 +188,6 @@ export default function DualShot() {
   const [retryCount, setRetryCount] = useState(0);
   const inApp = useSyncExternalStore(() => () => undefined, isInAppBrowser, () => false);
   const [frame] = useState<Frame>("rounded");
-  const [composition] = useState<Composition>("overlay");
-  const [caption] = useState("");
   const [border, setBorder] = useState<Border>(DEFAULT_BORDER);
   const [adjust, setAdjust] = useState<Record<Slot, Adjust>>({
     big: NO_ADJUST,
@@ -493,13 +489,9 @@ export default function DualShot() {
     setSelectedText(id);
   }
 
-  // 스탬프는 겹치기에서는 사진 위에 얹히는 흰 글씨, 다른 구성에서는 흰 바탕 위의 검정 글씨로 넣는다.
+  // 스탬프는 사진 위에 얹히는 흰 글씨로 넣는다.
   function addStamp(text: string) {
-    addText(
-      composition === "overlay"
-        ? { text }
-        : { text, color: "#000000", weight: 500, size: 6, shadowAlpha: 0 },
-    );
+    addText({ text });
   }
 
   function updateText(id: number, patch: Partial<TextItem>) {
@@ -516,8 +508,6 @@ export default function DualShot() {
       filters,
       textures,
       xform,
-      composition,
-      caption,
       frame,
       border,
       smallSize,
@@ -685,7 +675,7 @@ export default function DualShot() {
       const selectOnly = target !== editSlot;
       const next: Gesture = {
         target,
-        mode: selectOnly ? "select" : composition === "overlay" && target === "small" ? "frame" : "content",
+        mode: selectOnly ? "select" : target === "small" ? "frame" : "content",
         moved: false,
         start: { x: e.clientX, y: e.clientY },
         origin: smallPos,
@@ -821,7 +811,7 @@ export default function DualShot() {
   // 큰 사진은 가운데를 기준으로 비율을 유지하며 확대·축소만 된다. 사진 틀의 화면 위치는 DOM에서 직접 재서 쓴다(프레임·구성마다 달라서).
   const showHandles = editing && tab !== "text";
   // 겹치기 구성의 작은 사진은 프레임 자체의 크기·모양을, 그 밖에는 프레임 안의 사진을 바꾼다.
-  const frameHandles = composition === "overlay" && editSlot === "small";
+  const frameHandles = editSlot === "small";
   type HandleBox = { left: number; top: number; width: number; height: number; vw: number; vh: number };
   const [handleBox, setHandleBox] = useState<HandleBox | null>(null);
   const [, bumpLayout] = useState(0);
@@ -1143,8 +1133,7 @@ export default function DualShot() {
                 className="relative aspect-[3/4] w-full overflow-hidden overscroll-contain bg-[#F2F2F2]"
                 style={{ touchAction: "none" }}
               >
-              {composition === "overlay" && (
-                // 틀 밖으로 잘린 큰 사진 부분을 흐리게 보여 준다(저장되는 이미지는 틀 안쪽뿐이다).
+              {/* 틀 밖으로 잘린 큰 사진 부분을 흐리게 보여 준다(저장되는 이미지는 틀 안쪽뿐이다). */}
                 <div
                   aria-hidden
                   className="pointer-events-none absolute [container-type:size]"
@@ -1159,7 +1148,6 @@ export default function DualShot() {
                     opacity={0.35}
                   />
                 </div>
-              )}
               <div
                 ref={stageRef}
                 onPointerDown={onStageDown}
@@ -1175,19 +1163,6 @@ export default function DualShot() {
                   touchAction: "none",
                 }}
               >
-                {composition !== "overlay" ? (
-                  <CompositionBoard
-                    composition={composition}
-                    photos={{ big: photos.big!, small: photos.small! }}
-                    adjust={adjust}
-                    filters={filters}
-                    textures={textures}
-                    xform={xform}
-                    ratio={ratio}
-                    caption={caption}
-                  />
-                ) : (
-                  <>
                 <div data-photo="big" data-photo-box="big" className="absolute inset-0 overflow-hidden bg-white [container-type:size]">
                   <PhotoImg
                     src={photos.big!}
@@ -1228,8 +1203,6 @@ export default function DualShot() {
                     </div>
                   </div>
                 </div>
-                  </>
-                )}
                 {texts.map((t) => {
                   const style: React.CSSProperties = {
                     left: `${t.x}%`,
