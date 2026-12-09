@@ -920,10 +920,10 @@ export default function DualShot() {
       </svg>
       {screenFlash && <div className="fixed inset-0 z-50 bg-white" aria-hidden="true" />}
       {!bothTaken && (
-        <div className="-mx-4 -mt-6 flex flex-col">
-          {/* 머리글: 로고 + 지금 몇 번째 사진인지 */}
-          <div className="flex h-[75px] items-center justify-between px-4">
-            <h1 className="-my-2.5 ml-2">
+        <div className="-mx-4 -my-6 flex h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] flex-col [container-type:size]">
+          {/* 머리글: 로고 + 지금 몇 번째 사진인지. 남는 높이는 이 칸이 가져가고, 내용은 아래 선에 붙인다. */}
+          <div className="flex min-h-[75px] flex-1 items-end justify-between px-4 pb-2">
+            <h1 className="-mb-1 ml-2">
               <Logo />
             </h1>
             <p className="flex items-baseline gap-1.5" aria-live="polite">
@@ -933,7 +933,16 @@ export default function DualShot() {
               <span className="text-xs font-bold">{facing === "environment" ? "후면" : "전면"} 촬영</span>
             </p>
           </div>
-          <div className="relative aspect-[3/4] overflow-hidden border-y bg-black">
+          <div
+            className="relative mx-auto w-auto flex-none overflow-hidden border-y bg-black"
+            style={{ height: "min(133.333cqw, calc(100cqh - 75px - 120px))", aspectRatio: "3 / 4" }}
+          >
+            {(cameraErr || error) && (
+              <div className="absolute inset-x-0 top-0 z-30 flex flex-col gap-2 bg-background p-3 text-foreground">
+                <CameraHelp inApp={inApp} problem={cameraErr} onRetry={() => setRetryCount((n) => n + 1)} />
+                {error && <p className="text-sm text-red-500">{error}</p>}
+              </div>
+            )}
             {auto && auto.slot === slot && (
               <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-black/25 text-white">
                 <span className="text-8xl font-medium leading-none" aria-live="assertive">
@@ -1022,12 +1031,6 @@ export default function DualShot() {
               </div>
             )}
           </div>
-          {(cameraErr || error) && (
-            <div className="flex flex-col gap-2 px-4 pt-3">
-              <CameraHelp inApp={inApp} problem={cameraErr} onRetry={() => setRetryCount((n) => n + 1)} />
-              {error && <p className="text-sm text-red-500">{error}</p>}
-            </div>
-          )}
           {/* 조작 줄: 전환 · 셔터 · 다음(또는 첫) 사진 칸 */}
           <div className="grid h-[120px] grid-cols-[1fr_auto_1fr] items-center px-6">
             <div className="flex flex-col items-center gap-1.5 justify-self-start">
@@ -1108,7 +1111,7 @@ export default function DualShot() {
         <div className="fixed inset-0 z-10 flex flex-col bg-background">
           {/* 화면 전체를 쓴다: 위에 머리글, 그 아래 사진, 맨 아래에 도구 패널과 도구 탭. 남는 높이는 머리글 칸이 가져간다. */}
           <div className="flex min-h-0 flex-1 flex-col [container-type:size]">
-            <div className="flex min-h-16 flex-1 items-center border-b">
+            <div className="flex min-h-16 flex-1 items-end border-b">
             <div className="mx-auto flex h-16 w-full max-w-xl items-center justify-between px-4">
               <button
                 type="button"
