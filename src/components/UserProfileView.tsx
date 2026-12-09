@@ -108,7 +108,7 @@ function Inner({ username, myId }: { username: string; myId: string }) {
   if (!friendship) {
     friendButtons = (
       <button disabled={busy} className={primary} onClick={() => act(() => sendFriendRequest(myId, profile.id))}>
-        친구 요청
+        친구 추가
       </button>
     );
   } else if (friendship.status === "accepted") {
@@ -116,15 +116,21 @@ function Inner({ username, myId }: { username: string; myId: string }) {
       <button
         disabled={busy}
         className={btn}
+        aria-label="친구 (누르면 친구 끊기)"
         onClick={() => confirm("친구를 끊을까요?") && act(() => removeFriendship(myId, profile.id))}
       >
-        친구 ✓
+        친구
       </button>
     );
   } else if (friendship.requester === myId) {
     friendButtons = (
-      <button disabled={busy} className={btn} onClick={() => act(() => removeFriendship(myId, profile.id))}>
-        요청 취소
+      <button
+        disabled={busy}
+        className={btn}
+        aria-label="요청 보냄 (누르면 요청 취소)"
+        onClick={() => act(() => removeFriendship(myId, profile.id))}
+      >
+        요청 보냄
       </button>
     );
   } else {
@@ -167,6 +173,7 @@ function Inner({ username, myId }: { username: string; myId: string }) {
               비공개 계정
             </span>
           )}
+          {!isMe && <div className="mt-2 flex flex-wrap gap-2">{friendButtons}</div>}
         </div>
       </div>
 
@@ -202,7 +209,6 @@ function Inner({ username, myId }: { username: string; myId: string }) {
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">
-          {friendButtons}
           {followButton}
         </div>
       )}
