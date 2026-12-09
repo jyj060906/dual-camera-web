@@ -93,7 +93,6 @@ function Inner() {
   const editing = draft !== null;
   const list = draft ?? posts;
   const changed = editing && draft.some((p, i) => p.id !== posts[i]?.id);
-  }
   function cancelEdit() {
     setDraft(null);
     setDragBase(null);
