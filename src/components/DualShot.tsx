@@ -923,7 +923,7 @@ export default function DualShot() {
         <div className="-mx-4 -my-6 flex h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] flex-col [container-type:size]">
           {/* 머리글: 로고 + 지금 몇 번째 사진인지. 남는 높이는 이 칸이 가져가고, 내용은 아래 선에 붙인다. */}
           <div className="flex min-h-[75px] flex-1 items-end justify-between pb-2 pl-0 pr-4">
-            <h1 className="-mb-1 ml-2">
+            <h1 className="-mb-1 ml-0.5">
               <Logo />
             </h1>
             <p className="flex items-baseline gap-1.5" aria-live="polite">
