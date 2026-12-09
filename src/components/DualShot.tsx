@@ -44,12 +44,10 @@ import {
   timestampName,
 } from "@/lib/exportImage";
 import {
-  COMPOSITIONS,
   FILTERS,
   FONTS,
   STAMPS,
   DEFAULT_BORDER,
-  FRAMES,
   NO_ADJUST,
   NO_XFORM,
   XFORM_SCALE_MAX,
@@ -191,9 +189,9 @@ export default function DualShot() {
   const [cameraErr, setCameraErr] = useState<CameraProblem | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const inApp = useSyncExternalStore(() => () => undefined, isInAppBrowser, () => false);
-  const [frame, setFrame] = useState<Frame>("rounded");
-  const [composition, setComposition] = useState<Composition>("overlay");
-  const [caption, setCaption] = useState("");
+  const [frame] = useState<Frame>("rounded");
+  const [composition] = useState<Composition>("overlay");
+  const [caption] = useState("");
   const [border, setBorder] = useState<Border>(DEFAULT_BORDER);
   const [adjust, setAdjust] = useState<Record<Slot, Adjust>>({
     big: NO_ADJUST,
@@ -1401,118 +1399,47 @@ export default function DualShot() {
 
           {tab === "layout" && (
             <div className="flex flex-col gap-3">
-            <div className="flex flex-col gap-2 text-sm">
-              <span className="text-xs text-zinc-500">구성</span>
-              <div className="flex flex-wrap gap-2">
-                {COMPOSITIONS.map((c) => (
-                  <button
-                    key={c.id}
-                    onClick={() => setComposition(c.id)}
-                    aria-pressed={composition === c.id}
-                    className={`border px-3 py-1 ${
-                      composition === c.id ? "border-pink-500 bg-sel text-sel-ink" : ""
-                    }`}
-                  >
-                    {c.label}
-                  </button>
-                ))}
+              <div className="flex items-center gap-2.5">
+                <span className="w-24 text-[13px] font-bold">작은 사진 테두리</span>
+                {(
+                  [
+                    ["#ffffff", "흰색", "bg-white text-[#0a0a0a]"],
+                    ["#0a0a0a", "검정", "bg-[#0a0a0a] text-white"],
+                  ] as const
+                ).map(([color, label, look]) => {
+                  const on = border.on && border.color.toLowerCase() === color;
+                  return (
+                    <button
+                      key={color}
+                      type="button"
+                      aria-pressed={on}
+                      // 선택된 것을 다시 누르면 테두리가 없어진다.
+                      onClick={() => setBorder((b) => (on ? { ...b, on: false } : { ...b, on: true, color }))}
+                      className={`h-11 flex-1 text-sm font-bold ${look}`}
+                      style={{ border: on ? "3px solid var(--foreground)" : "1px solid var(--foreground)" }}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
               </div>
-              {composition !== "overlay" && (
-                <>
-                  <label className="flex flex-col gap-1">
-                    <span className="text-xs text-zinc-500">캡션</span>
-                    <input
-                      value={caption}
-                      maxLength={80}
-                      onChange={(e) => setCaption(e.target.value)}
-                      placeholder="한마디 쓰기"
-                      className="h-11 border-0 border-b bg-transparent px-0 outline-none focus:border-b-2"
-                    />
-                  </label>
-                </>
-              )}
-            </div>
-            {composition === "overlay" && (
-            <>
-            <div className="flex flex-wrap gap-2 text-sm">
-              {FRAMES.map((f) => (
-                <button
-                  key={f.id}
-                  onClick={() => {
-                    setFrame(f.id);
-                    setSmallAspect(f.aspect); // 모양을 고르면 그 모양의 기본 비율로 돌아간다
-                  }}
-                  className={`rounded-none border px-3 py-1 ${
-                    frame === f.id ? "border-pink-500 bg-sel text-sel-ink" : ""
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex flex-col gap-3 text-sm">
-              <button
-                onClick={() => setBorder((b) => ({ ...b, on: !b.on }))}
-                aria-pressed={border.on}
-                className={`rounded-lg border py-1 ${
-                  border.on ? "border-pink-500 bg-sel text-sel-ink" : ""
-                }`}
-              >
-                띠지(흰 테두리) {border.on ? "끄기" : "켜기"}
-              </button>
-              {border.on && (
-                <>
-                  <label className="flex items-center gap-3">
-                    <span className="w-10">두께</span>
-                    <input
-                      type="range"
-                      min={0.5}
-                      max={10}
-                      step={0.5}
-                      value={border.thickness}
-                      onChange={(e) =>
-                        setBorder((b) => ({ ...b, thickness: Number(e.target.value) }))
-                      }
-                      className="flex-1"
-                    />
-                  </label>
-                  <label className="flex items-center gap-3">
-                    <span className="w-10">색</span>
-                    <input
-                      type="color"
-                      value={border.color}
-                      onChange={(e) =>
-                        setBorder((b) => ({ ...b, color: e.target.value }))
-                      }
-                      className="h-9 w-12 cursor-pointer border border-foreground bg-background p-0.5"
-                    />
-                  </label>
-                </>
-              )}
-            </div>
-
-            </>
-            )}
-
-            <div className="flex gap-2 text-sm">
-              <button onClick={swap} className="flex-1 rounded-lg border py-2">
+            <div className="flex gap-2 text-xs">
+              <button onClick={swap} className="flex-1 border py-2">
                 큰/작은 사진 바꾸기
               </button>
               <button
                 onClick={() => retake("big")}
-                className="flex-1 rounded-lg border py-2"
+                className="flex-1 border py-2"
               >
                 큰 사진 다시 찍기
               </button>
               <button
                 onClick={() => retake("small")}
-                className="flex-1 rounded-lg border py-2"
+                className="flex-1 border py-2"
               >
                 작은 사진 다시 찍기
               </button>
             </div>
-
             </div>
           )}
 
