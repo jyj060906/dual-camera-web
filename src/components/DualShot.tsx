@@ -5,6 +5,7 @@ import { TEXTURES, TextureLayers, type TextureId } from "./textures";
 import { AdjustIcon, LayoutIcon, SaveIcon, TextIcon } from "./icons";
 import CompositionBoard from "./CompositionBoard";
 import PublishPanel from "./PublishPanel";
+import PrivacyCheck from "./PrivacyCheck";
 import CameraHelp from "./CameraHelp";
 import {
   applyZoom,
@@ -175,6 +176,11 @@ export default function DualShot() {
   });
   // 지금 찍을 차례: 큰 사진이 비어 있으면 큰 사진, 아니면 작은 사진이다(다시 찍을 때도 같다).
   const slot: Slot = photos.big ? "small" : "big";
+  // 각 사진을 어느 카메라로 찍었는지. 개인정보 점검에서 전면 사진(본인)의 얼굴은 제외하는 데 쓴다.
+  const [facings, setFacings] = useState<Record<Slot, Facing>>({ big: "environment", small: "user" });
+  // 개인정보 점검: 점검 중인지, 모자이크 전 원본
+  const [checking, setChecking] = useState(false);
+  const [originals, setOriginals] = useState<Record<Slot, string> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cameraErr, setCameraErr] = useState<CameraProblem | null>(null);
   const [retryCount, setRetryCount] = useState(0);
@@ -370,6 +376,7 @@ export default function DualShot() {
       ?.drawImage(video, (video.videoWidth - sw) / 2, (video.videoHeight - sh) / 2, sw, sh, 0, 0, sw, sh);
     const url = canvas.toDataURL("image/jpeg", 0.92);
     setPhotos((p) => ({ ...p, [slot]: url }));
+    setFacings((f) => ({ ...f, [slot]: facing }));
     setRatio((r) => ({ ...r, [slot]: sw / sh }));
     const other: Slot = slot === "big" ? "small" : "big";
     // 다음 사진은 반대쪽 카메라가 기본이다(바꾸려면 전환 버튼).
@@ -418,10 +425,13 @@ export default function DualShot() {
     setFacingPick(null);
     setAuto(null);
     setConfirmed(false); // 다시 찍은 뒤에는 확인 화면부터 다시 본다
+    setChecking(false);
+    setOriginals(null);
   }
 
   function swap() {
     setPhotos((p) => ({ big: p.small, small: p.big }));
+    setFacings((f) => ({ big: f.small, small: f.big }));
     setAdjust((a) => ({ big: a.small, small: a.big }));
     setFilters((f) => ({ big: f.small, small: f.big }));
     setTextures((t) => ({ big: t.small, small: t.big }));
@@ -506,13 +516,14 @@ export default function DualShot() {
   }
 
   async function saveOriginals() {
-    if (!photos.big || !photos.small) return;
+    const src = originals ?? photos; // 개인정보를 가리기 전의 원본
+    if (!src.big || !src.small) return;
     setSaveError(null);
     try {
       const name = timestampName();
       const [big, small] = await Promise.all([
-        fetch(photos.big).then((r) => r.blob()),
-        fetch(photos.small).then((r) => r.blob()),
+        fetch(src.big).then((r) => r.blob()),
+        fetch(src.small).then((r) => r.blob()),
       ]);
       // 공유 시트는 파일 두 장을 한 번에 넘기고, 다운로드는 막히지 않게 간격을 둔다.
       const files = [
@@ -1009,7 +1020,20 @@ export default function DualShot() {
         </div>
       )}
 
-      {bothTaken && !confirmed && (
+      {bothTaken && !confirmed && checking && (
+        <PrivacyCheck
+          photos={{ big: photos.big!, small: photos.small! }}
+          facings={facings}
+          onDone={(r) => {
+            setOriginals({ big: photos.big!, small: photos.small! });
+            setPhotos(r.photos);
+            setChecking(false);
+            setConfirmed(true);
+          }}
+        />
+      )}
+
+      {bothTaken && !confirmed && !checking && (
         <div className="flex flex-col gap-4" aria-label="촬영 확인">
           <p className="text-sm" style={{ color: "#555555" }}>
             찍은 사진을 확인하세요. 마음에 안 들면 그 사진만 다시 찍을 수 있어요.
@@ -1031,7 +1055,7 @@ export default function DualShot() {
               두 번째 다시 찍기
             </button>
           </div>
-          <button onClick={() => setConfirmed(true)} className="h-12 bg-black font-medium text-white">
+          <button onClick={() => setChecking(true)} className="h-12 bg-black font-medium text-white">
             꾸미기
           </button>
         </div>
