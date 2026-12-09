@@ -1349,7 +1349,7 @@ export default function DualShot() {
           </div>
 
           {/* 편집 도구 탭: 화면 아래(하단 메뉴 바로 위)에 고정한다. 선택된 탭은 위쪽 굵은 선과 선택 색으로 표시한다. */}
-          <div className="fixed inset-x-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 border-t bg-background">
+          <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 border-t bg-background">
             <div role="tablist" aria-label="편집 도구" className="mx-auto flex max-w-xl">
               {TABS.map((t) => (
                 <button

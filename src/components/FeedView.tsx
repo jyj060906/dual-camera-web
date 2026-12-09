@@ -7,8 +7,6 @@ import { errorMessage } from "@/lib/errors";
 import { listPostsBy, saveOrder, type Post } from "@/lib/posts";
 import { displayName } from "./Avatar";
 import MemoryCalendar from "./MemoryCalendar";
-import { useMounted } from "@/lib/useMounted";
-import { useFriendCount } from "./useFriendCount";
 import PostViewer from "./PostViewer";
 import RequireLogin from "./RequireLogin";
 
@@ -18,13 +16,11 @@ const GRAY = "var(--gray-text)";
 const serif = {};
 const numeric = {};
 
-type ViewMode = "calendar" | "grid" | "strip";
+type ViewMode = "calendar" | "grid";
 const VIEW_MODES: { id: ViewMode; label: string }[] = [
   { id: "grid", label: "게시물" },
   { id: "calendar", label: "달력" },
-  { id: "strip", label: "스트립" },
 ];
-const pad2 = (n: number) => String(n).padStart(2, "0");
 
 const fmtDate = (iso: string) => {
   const d = new Date(iso);
@@ -40,10 +36,8 @@ function move<T>(list: T[], from: number, to: number): T[] {
 }
 
 function Inner() {
-  const mounted = useMounted();
   const { profile, user } = useAuth();
   const userId = user?.id ?? null;
-  const friendCount = useFriendCount(userId);
   const [posts, setPosts] = useState<Post[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [open, setOpen] = useState<Post | null>(null);
@@ -158,67 +152,54 @@ function Inner() {
   return (
     <div className="flex min-h-screen flex-col" style={{ background: "var(--background)", color: INK }}>
       <div className="mx-auto flex w-full max-w-[1400px] flex-1 flex-col">
-      <header className="px-5 pt-4">
-        <div className="flex items-center justify-between gap-3 text-[15px]">
-          <span className="min-h-11 content-center" style={{ color: GRAY }}>
-            나
-          </span>
-          <span className="flex min-w-0 items-center gap-3">
-            <span className="truncate font-medium">{profile?.username ? `@${profile.username}` : ""}</span>
-            <Link href="/settings" aria-label="설정" title="설정" className="flex h-11 w-11 flex-none items-center justify-center">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <header>
+        <div className="flex h-14 items-center justify-end px-2">
+          <Link href="/settings" aria-label="설정" title="설정" className="flex h-11 w-11 items-center justify-center">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="3" />
                 <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
               </svg>
-            </Link>
-            {!editing && (
-              <Link href="/profile" className="flex-none border px-3 py-1 text-sm" style={{ borderColor: INK }}>
-                프로필 수정
-              </Link>
-            )}
-          </span>
+          </Link>
         </div>
-        <h1 className="mt-2 break-words text-[56px] font-medium leading-[0.92] tracking-[-1.5px] sm:text-[64px]">
-          {displayName(profile ?? { nickname: "", username: null })}
-          <br />
-          feed
-        </h1>
-        {profile?.bio && <p className="mt-2 text-[13px]" style={{ color: GRAY }}>{profile.bio.replace(/\s+/g, " ")}</p>}
-        <div className="mt-3 flex items-baseline justify-between text-[15px]">
-          <span>© {mounted ? new Date().getFullYear() : ""}</span>
-          <span className="flex items-baseline gap-3" aria-label={`게시물 ${posts.length}개`}>
-            {posts.length} posts
-            {friendCount !== null && (
-              <>
-                {" · "}
-                <Link href="/friends?tab=friends" className="underline underline-offset-4" aria-label={`친구 ${friendCount}명, 친구 목록 보기`}>
-                  친구 {friendCount}명
-                </Link>
-              </>
-            )}
-            {!editing && posts.length > 1 && (
-              <button onClick={startEdit} className="border px-3 py-1 text-sm" style={{ borderColor: INK }}>
-                정리
-              </button>
-            )}
-          </span>
+        <div className="flex items-center justify-between gap-3 px-4 pb-6 pt-1.5">
+          <div className="min-w-0">
+            <h1 className="truncate text-[28px] font-extrabold leading-[1.15] tracking-[-0.01em]">
+              {displayName(profile ?? { nickname: "", username: null })}
+            </h1>
+            <p className="mt-[5px] truncate text-sm" style={{ color: GRAY }}>
+              {profile?.username ? `@${profile.username}` : ""}
+            </p>
+            {profile?.bio && <p className="mt-1 text-[13px]" style={{ color: GRAY }}>{profile.bio.replace(/\s+/g, " ")}</p>}
+          </div>
+          {!editing && (
+            <Link href="/profile" className="flex h-11 flex-none items-center bg-foreground px-[18px] text-sm font-bold text-background">
+              프로필 수정
+            </Link>
+          )}
         </div>
       </header>
 
       {!editing && posts.length > 0 && (
-        <nav className="mx-5 mt-3 flex gap-5 border-y" aria-label="보기 방식">
+        <div role="tablist" aria-label="보기 방식" className="flex h-12 border-y">
           {VIEW_MODES.map((m) => (
             <button
               key={m.id}
+              role="tab"
+              aria-selected={mode === m.id}
               onClick={() => setMode(m.id)}
-              aria-pressed={mode === m.id}
-              className={`h-11 text-base underline-offset-[5px] ${mode === m.id ? "underline" : ""}`}
-              style={{ color: mode === m.id ? INK : "var(--gray-off)" }}
+              className={`flex flex-1 items-center justify-center text-sm ${
+                mode === m.id ? "bg-sel font-extrabold text-sel-ink shadow-[inset_0_-3px_0_var(--foreground)]" : "font-medium text-gray-off"
+              }`}
             >
               {m.label}
             </button>
           ))}
-        </nav>
+          {posts.length > 1 && (
+            <button onClick={startEdit} className="flex-1 border-l text-sm font-medium">
+              순서 정리
+            </button>
+          )}
+        </div>
       )}
 
       {posts.length === 0 ? (
@@ -230,22 +211,6 @@ function Inner() {
         </div>
       ) : !editing && mode === "calendar" ? (
         <MemoryCalendar posts={posts} onOpen={setOpen} />
-      ) : !editing && mode === "strip" ? (
-        <ul className="mx-auto flex w-full max-w-3xl flex-col px-5 pb-6 pt-1">
-          {posts.map((p, i) => (
-            <li key={p.id} className="border-b" style={{ borderColor: "var(--gray-line)" }}>
-              <button onClick={() => setOpen(p)} className="flex w-full items-start gap-3 py-2.5 text-left text-sm" aria-label={`${pad2(i + 1)}번 게시물 열기`}>
-                <span className="w-7 flex-none text-[13px]">{pad2(i + 1)}</span>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={p.imageUrl} alt={p.caption || "듀얼샷"} className="aspect-[3/4] w-[120px] flex-none bg-soft object-cover" />
-                <span className="min-w-0">
-                  <span className="block truncate">{p.caption || " "}</span>
-                  <span className="mt-1 block text-xs" style={{ color: GRAY }}>{fmtDate(p.created_at)}</span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
       ) : !editing ? (
         /* 게시물 그리드(시안 그대로). 번호는 내림차순: 맨 앞(가장 최근) 게시물이 가장 큰 번호이다. 3열, 열 사이 간격 0으로 가로 끝까지 붙는 4:3 썸네일, 행 간격 28px, 아래 가운데에 (1), (2)… */
         <ul className="grid grid-cols-3 gap-x-0 gap-y-7 pb-7 pt-[30px]">

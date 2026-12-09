@@ -1,110 +1,46 @@
 "use client";
 
-import { useState } from "react";
+import Link from "next/link";
 import { useAuth } from "@/lib/auth";
-import { errorMessage } from "@/lib/errors";
-import { PASSWORD_MIN, getSupabase, idToEmail } from "@/lib/supabase";
 import { useTheme, type Theme } from "@/lib/theme";
 import RequireLogin from "./RequireLogin";
 
-const THEMES: { id: Theme; label: string }[] = [
-  { id: "light", label: "라이트" },
-  { id: "dark", label: "다크" },
+const THEMES: { id: Theme; label: string; hint: string }[] = [
+  { id: "light", label: "라이트 모드", hint: "흰색 배경 · 검정 글자" },
+  { id: "dark", label: "다크 모드", hint: "검정 배경 · 흰 글자" },
 ];
 
 function ThemeSection() {
   const { theme, choose } = useTheme();
   return (
-    <section aria-labelledby="theme-h" className="flex flex-col gap-2">
-      <h2 id="theme-h" className="text-sm font-medium">테마</h2>
-      <div role="radiogroup" aria-label="테마" className="flex">
-        {THEMES.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="radio"
-            aria-checked={theme === t.id}
-            onClick={() => choose(t.id)}
-            className={`h-11 flex-1 border text-sm ${theme === t.id ? "bg-foreground font-medium text-background" : ""}`}
-          >
-            {t.label}
-          </button>
-        ))}
+    <section aria-labelledby="theme-h" className="mt-10">
+      <h2 id="theme-h" className="mb-1.5 text-xl font-extrabold">테마</h2>
+      <p className="mb-4 text-[13px] opacity-80">선택하면 바로 모든 화면에 적용돼요.</p>
+      <div role="radiogroup" aria-label="테마 선택" className="flex flex-col gap-2.5">
+        {THEMES.map((t) => {
+          const on = theme === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => choose(t.id)}
+              className={`flex h-16 items-center gap-3.5 px-4 text-left ${on ? "border-2 bg-sel text-sel-ink" : "border"}`}
+            >
+              <span className="flex h-[22px] w-[22px] flex-none items-center justify-center rounded-full border-2 border-current">
+                {on && <span className="h-2.5 w-2.5 rounded-full bg-current" />}
+              </span>
+              <span className="flex flex-1 flex-col gap-0.5">
+                <span className="text-base font-bold">{t.label}</span>
+                <span className="text-xs opacity-80">{t.hint}</span>
+              </span>
+              {on && <span className="text-[13px] font-extrabold">선택됨</span>}
+            </button>
+          );
+        })}
       </div>
     </section>
-  );
-}
-
-function PasswordForm({ username }: { username: string }) {
-  const [open, setOpen] = useState(false);
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setMsg(null);
-    if (next.length < PASSWORD_MIN) return setMsg({ ok: false, text: `새 비밀번호는 ${PASSWORD_MIN}자 이상이어야 해요.` });
-    if (next !== confirm) return setMsg({ ok: false, text: "새 비밀번호가 서로 달라요." });
-    if (next === current) return setMsg({ ok: false, text: "현재 비밀번호와 다른 비밀번호를 입력해 주세요." });
-    setBusy(true);
-    try {
-      const sb = getSupabase();
-      // 현재 비밀번호를 먼저 확인한 뒤에 바꾼다.
-      const check = await sb.auth.signInWithPassword({ email: idToEmail(username), password: current });
-      if (check.error) return setMsg({ ok: false, text: "현재 비밀번호가 맞지 않아요." });
-      const { error } = await sb.auth.updateUser({ password: next });
-      if (error) return setMsg({ ok: false, text: errorMessage(error) });
-      setCurrent("");
-      setNext("");
-      setConfirm("");
-      setMsg({ ok: true, text: "비밀번호를 바꿨어요." });
-    } catch (err) {
-      setMsg({ ok: false, text: errorMessage(err) });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const field = "h-11 w-full border bg-background px-3 text-[16px]";
-  if (!open) {
-    return (
-      <button type="button" onClick={() => setOpen(true)} className="h-11 border text-sm">
-        비밀번호 변경
-      </button>
-    );
-  }
-  return (
-    <form onSubmit={submit} className="flex flex-col gap-3">
-      <h3 className="text-sm font-medium">비밀번호 변경</h3>
-      <label className="flex flex-col gap-1 text-xs">
-        현재 비밀번호
-        <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} className={field} />
-      </label>
-      <label className="flex flex-col gap-1 text-xs">
-        새 비밀번호
-        <input type="password" autoComplete="new-password" placeholder={`${PASSWORD_MIN}자 이상`} value={next} onChange={(e) => setNext(e.target.value)} className={field} />
-      </label>
-      <label className="flex flex-col gap-1 text-xs">
-        새 비밀번호 확인
-        <input type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} className={field} />
-      </label>
-      {msg && (
-        <p role={msg.ok ? "status" : "alert"} className={`text-sm ${msg.ok ? "" : "text-red-500"}`}>
-          {msg.text}
-        </p>
-      )}
-      <div className="flex gap-2">
-        <button disabled={busy || !current || !next || !confirm} className="h-11 flex-1 bg-foreground text-sm font-medium text-background disabled:opacity-50">
-          {busy ? "바꾸는 중..." : "바꾸기"}
-        </button>
-        <button type="button" onClick={() => setOpen(false)} className="h-11 flex-1 border text-sm">
-          닫기
-        </button>
-      </div>
-    </form>
   );
 }
 
@@ -113,35 +49,48 @@ function AccountSection() {
   const { user, profile } = useAuth();
   if (!user) return null;
   const google = user.app_metadata?.provider === "google";
+  const row = "flex min-h-[52px] items-center justify-between gap-3 border-b";
   return (
-    <section aria-labelledby="acct-h" className="flex flex-col gap-3">
-      <h2 id="acct-h" className="text-sm font-medium">내 계정</h2>
-      <dl className="flex flex-col gap-2 text-sm">
-        <div className="flex justify-between gap-4 border-b py-2">
-          <dt className="text-gray-off">{google ? "이메일" : "아이디"}</dt>
-          <dd className="min-w-0 truncate">{google ? user.email ?? "-" : profile?.username ? `@${profile.username}` : "-"}</dd>
+    <section aria-labelledby="acct-h">
+      <h2 id="acct-h" className="mb-1 text-xl font-extrabold">내 계정</h2>
+      <p className="mb-3.5 flex items-center gap-1.5 text-xs opacity-80">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="4" y="11" width="16" height="10" />
+          <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+        </svg>
+        이 정보는 나에게만 보여요.
+      </p>
+      <dl className="border-t">
+        <div className={row}>
+          <dt className="text-sm opacity-80">{google ? "이메일" : "아이디"}</dt>
+          <dd className="break-all text-right text-[15px] font-bold">{google ? user.email ?? "-" : profile?.username ? `@${profile.username}` : "-"}</dd>
         </div>
-        <div className="flex justify-between gap-4 border-b py-2">
-          <dt className="text-gray-off">로그인 방법</dt>
-          <dd>{google ? "Google" : "아이디·비밀번호"}</dd>
+        <div className={row}>
+          <dt className="text-sm opacity-80">로그인 방법</dt>
+          <dd className="text-right text-[15px] font-bold">{google ? "Google" : "아이디 + 비밀번호"}</dd>
         </div>
       </dl>
       {google ? (
-        <p className="text-xs text-gray-off">Google 계정으로 로그인했어요. 비밀번호는 Google에서 관리해요.</p>
-      ) : profile?.username ? (
-        <PasswordForm username={profile.username} />
-      ) : null}
+        <p className="mt-3 text-[13px] leading-[1.55]">Google 계정이 로그인을 관리해요. 비밀번호는 Google 계정 설정에서 바꿀 수 있어요.</p>
+      ) : (
+        <Link href="/settings/password" className="mt-3 flex h-[52px] items-center justify-between border px-4 text-[15px] font-bold">
+          비밀번호 변경
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M9 5l7 7-7 7" />
+          </svg>
+        </Link>
+      )}
     </section>
   );
 }
 
 export default function SettingsView() {
   return (
-    <div className="flex flex-col gap-8">
+    <>
       <RequireLogin>
         <AccountSection />
       </RequireLogin>
       <ThemeSection />
-    </div>
+    </>
   );
 }
