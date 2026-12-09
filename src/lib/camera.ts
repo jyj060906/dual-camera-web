@@ -23,8 +23,8 @@ export async function detectWide(stream: MediaStream, facing: Facing): Promise<W
 
   try {
     const zoom = (track.getCapabilities?.() as ZoomCaps | undefined)?.zoom;
-    // 1보다 작은 값을 받으면 광각이 있다. (웹캠의 줌은 100~500 같은 다른 단위라서 여기에 걸리지 않는다.)
-    if (zoom && zoom.min < 1 && zoom.max >= 1) {
+    // 1보다 작은 값(광각)이나 2배 이상을 받으면 카메라 자체의 줌을 쓴다. (웹캠의 줌은 100~500 같은 다른 단위라서 여기에 걸리지 않는다.)
+    if (zoom && zoom.min <= 1 && zoom.max >= 1 && (zoom.min < 1 || zoom.max >= ZOOM_MAX)) {
       return { kind: "zoom", min: Math.max(zoom.min, 0.1), max: Math.min(zoom.max, ZOOM_MAX) };
     }
   } catch {
@@ -94,7 +94,12 @@ export const digitalZoomOf = (support: WideSupport | null, zoom: number) =>
 export const usesWideLens = (support: WideSupport | null, zoom: number) =>
   support?.kind === "lens" && zoom < 1;
 
-export const zoomChoices = (support: WideSupport): number[] =>
-  support.kind === "zoom"
-    ? [support.min < 1 ? Math.ceil(support.min * 10) / 10 : 1, 1, support.max >= 2 ? 2 : support.max]
-    : [LENS_WIDE_ZOOM, 1, ZOOM_MAX];
+// 화면에 보여 줄 배율 버튼: 0.5×, 1×, 2× 중 이 기기가 실제로 줄 수 있는 것만.
+//  - "zoom": 카메라가 받는 줌 범위 안에 드는 것만(범위 밖이면 숨긴다).
+//  - "lens": 0.5×는 초광각 렌즈, 1×·2×는 기본 렌즈(2×는 가운데를 확대하는 디지털 줌).
+//  - 지원 정보가 없으면(null) 1×뿐이라 버튼을 보여 주지 않는다.
+export const zoomChoices = (support: WideSupport | null): number[] => {
+  if (!support) return [1];
+  const all = [LENS_WIDE_ZOOM, 1, ZOOM_MAX];
+  return support.kind === "zoom" ? all.filter((z) => z >= support.min - 0.001 && z <= support.max + 0.001) : all;
+};

@@ -4,13 +4,14 @@ import Link from "next/link";
 import { useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { errorMessage } from "@/lib/errors";
-import { CAPTION_MAX, VISIBILITY_LABEL, createPost, type Visibility } from "@/lib/posts";
+import { CAPTION_MAX, DEFAULT_VISIBILITY, VISIBILITY_HINT, VISIBILITY_LABEL, createPost, type Visibility } from "@/lib/posts";
 
 // 저장 탭의 "내 피드에 올리기". 합성이 끝난 이미지를 만드는 일은 부모(makeImage)가 한다.
 export default function PublishPanel({ makeImage }: { makeImage: () => Promise<Blob> }) {
   const { status, user, configured } = useAuth();
   const [caption, setCaption] = useState("");
-  const [visibility, setVisibility] = useState<Visibility | null>(null);
+  const [visibility, setVisibility] = useState<Visibility>(DEFAULT_VISIBILITY);
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
@@ -25,7 +26,7 @@ export default function PublishPanel({ makeImage }: { makeImage: () => Promise<B
   }
 
   async function publish() {
-    if (!user || !visibility) return;
+    if (!user) return;
     setBusy(true);
     setError(null);
     try {
@@ -56,28 +57,43 @@ export default function PublishPanel({ makeImage }: { makeImage: () => Promise<B
         rows={2}
         className="rounded-lg border p-2"
       />
-      <div className="flex items-center gap-2" role="radiogroup" aria-label="공개 범위">
+      <div className="relative flex items-center gap-2">
         <span className="w-16">공개 범위</span>
-        {(Object.keys(VISIBILITY_LABEL) as Visibility[]).map((v) => (
-          <button
-            key={v}
-            role="radio"
-            aria-checked={visibility === v}
-            onClick={() => setVisibility(v)}
-            className={`rounded-none border px-3 py-1 ${
-              visibility === v ? "border-pink-500 bg-pink-50 text-pink-600" : ""
-            }`}
-          >
-            {VISIBILITY_LABEL[v]}
-          </button>
-        ))}
+        <button
+          type="button"
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          className="min-h-11 border px-3 py-1 font-medium"
+        >
+          {VISIBILITY_LABEL[visibility]} ▾
+        </button>
+        {open && (
+          <ul role="listbox" aria-label="공개 범위" className="absolute left-16 top-full z-10 mt-1 w-64 border bg-background shadow-sm">
+            {(Object.keys(VISIBILITY_LABEL) as Visibility[]).map((v) => (
+              <li key={v} role="option" aria-selected={visibility === v}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVisibility(v);
+                    setOpen(false);
+                  }}
+                  className={`block min-h-11 w-full px-3 py-2 text-left ${visibility === v ? "bg-zinc-100 font-medium" : ""}`}
+                >
+                  {VISIBILITY_LABEL[v]}
+                  <span className="block text-xs text-zinc-500">{VISIBILITY_HINT[v]}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
       <button
         onClick={publish}
-        disabled={busy || !visibility}
+        disabled={busy}
         className="rounded-none border border-pink-500 py-2 font-medium text-pink-600 disabled:opacity-50"
       >
-        {busy ? "올리는 중..." : visibility ? "올리기" : "공개 범위를 골라 주세요"}
+        {busy ? "올리는 중..." : "올리기"}
       </button>
       {error && <p className="text-red-500">{error}</p>}
     </div>

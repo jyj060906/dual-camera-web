@@ -145,7 +145,7 @@ export default function PostViewer({
       {menuPost && <PostMenu onClose={() => setMenuFor(null)} onDelete={() => removePost(menuPost)} />}
       {toast && (
         <div role="status" className="fixed inset-x-0 bottom-24 z-50 flex justify-center px-4">
-          <span className="bg-black px-4 py-2 text-sm text-white">삭제되었어요</span>
+          <span className="bg-foreground px-4 py-2 text-sm text-background">삭제되었어요</span>
         </div>
       )}
           {!commentsDown && openComments && userId && (
@@ -172,7 +172,7 @@ export default function PostViewer({
                 src={p.imageUrl}
                 alt={p.caption || "듀얼샷"}
                 loading={inline ? (i < 2 ? "eager" : "lazy") : Math.abs(posts.findIndex((x) => x.id === startId) - i) <= 2 ? "eager" : "lazy"}
-                className="aspect-[3/4] w-full bg-[#F2F2F2] object-cover"
+                className="aspect-[3/4] w-full bg-soft object-cover"
               />
               <div className="flex flex-col gap-1 px-4 pt-2">
                 {userId && (
@@ -199,7 +199,7 @@ export default function PostViewer({
                     )}
                   </div>
                 )}
-                <div className="text-xs" style={{ color: "#555555" }}>
+                <div className="text-xs" style={{ color: "var(--gray-text)" }}>
                   {mounted ? fmtDate(p.created_at) : ""}
                 </div>
                 {p.caption && <p className="whitespace-pre-wrap text-base leading-relaxed">{p.caption}</p>}
@@ -223,7 +223,7 @@ export default function PostViewer({
   }
 
   return (
-    <div className="fixed inset-0 z-30 flex flex-col bg-white" role="dialog" aria-modal="true" aria-label="게시물">
+    <div className="fixed inset-0 z-30 flex flex-col bg-background" role="dialog" aria-modal="true" aria-label="게시물">
       <div className="mx-auto flex w-full max-w-xl flex-none items-center justify-between border-b px-2">
         <button ref={closeBtn} onClick={onClose} aria-label="닫기" className="h-11 px-3 text-[15px]">
           ← 닫기

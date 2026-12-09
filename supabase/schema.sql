@@ -456,16 +456,15 @@ create trigger post_comments_guard before update on public.post_comments
   for each row execute function public.post_comments_guard();
 
 -- ───────────────────────── 다른 사람의 공개 게시물 열람 ─────────────────────────
--- 공개 계정의 공개 게시물은 로그인한 누구나 볼 수 있다. 계정이 비공개이거나 게시물이 친구공개·비공개이면 본인만 본다.
+-- 전체 공개(public) 게시물은 로그인한 누구나 볼 수 있다. 친구만(friends)은 아래 규칙대로 친구가, 나만 보기(private)는 본인만 본다.
+-- 계정 공개·비공개(profiles.is_private)는 더 쓰지 않는다. 기존 DB는 migrations/2026-12-09-simplify-visibility.sql을 먼저 실행해야 한다.
 -- (좋아요·댓글 규칙은 "이 게시물을 읽을 수 있는가"를 따라가므로 이 규칙으로 함께 넓어진다.)
 create index if not exists posts_image_path_idx on public.posts (image_path);
 
 drop policy if exists "read public posts of public accounts" on public.posts;
-create policy "read public posts of public accounts" on public.posts for select to authenticated
-  using (
-    visibility = 'public'
-    and exists (select 1 from public.profiles pr where pr.id = author and pr.is_private = false)
-  );
+drop policy if exists "read public posts" on public.posts;
+create policy "read public posts" on public.posts for select to authenticated
+  using (visibility = 'public');
 
 -- 이미지 파일도 같은 기준이다: 게시물을 읽을 수 있으면(위 규칙 또는 본인) 그 이미지를 읽을 수 있다.
 drop policy if exists "read images of readable posts" on storage.objects;

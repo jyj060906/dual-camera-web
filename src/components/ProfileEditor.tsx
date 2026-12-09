@@ -34,7 +34,6 @@ function Form({ profile }: { profile: Profile }) {
   const [username, setUsername] = useState("");
   const [nickname, setNickname] = useState(profile.nickname);
   const [bio, setBio] = useState(profile.bio);
-  const [isPrivate, setIsPrivate] = useState(profile.is_private);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -64,7 +63,6 @@ function Form({ profile }: { profile: Profile }) {
       const update: Record<string, unknown> = {
         nickname: nickname.trim(),
         bio: bio.trim(),
-        is_private: isPrivate,
       };
       if (needsUsername) update.username = username;
 
@@ -167,21 +165,6 @@ function Form({ profile }: { profile: Profile }) {
         />
       </label>
 
-      <label className="flex items-start gap-3">
-        <input
-          type="checkbox"
-          checked={isPrivate}
-          onChange={(e) => setIsPrivate(e.target.checked)}
-          className="mt-1"
-        />
-        <span>
-          비공개 계정
-          <span className="block text-xs text-zinc-500">
-            켜면 다른 사람이 나를 팔로우할 때 내 승인이 필요해요.
-          </span>
-        </span>
-      </label>
-
       {message && (
         <p role="status" className={message.ok ? "text-green-600" : "text-red-500"}>
           {message.text}
@@ -191,7 +174,7 @@ function Form({ profile }: { profile: Profile }) {
       <button
         type="submit"
         disabled={busy}
-        className="rounded-none bg-pink-500 py-3 font-medium text-white disabled:opacity-50"
+        className="rounded-none bg-pink-500 py-3 font-medium text-background disabled:opacity-50"
       >
         {busy ? "저장하는 중..." : "저장"}
       </button>
