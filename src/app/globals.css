@@ -108,3 +108,8 @@ html[data-theme="dark"] {
 .logo-dark { display: none; }
 html[data-theme="dark"] .logo-light { display: none; }
 html[data-theme="dark"] .logo-dark { display: block; }
+
+/* 사진 편집 중에는 하단 메뉴를 숨긴다(DualShot이 html에 data-hide-nav를 붙인다). */
+html[data-hide-nav] [data-bottom-nav] {
+  display: none;
+}

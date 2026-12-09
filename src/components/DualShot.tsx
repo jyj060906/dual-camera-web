@@ -284,6 +284,12 @@ export default function DualShot() {
   // 두 장을 다 찍으면 먼저 확인 화면을 보여 준다. "꾸미기"를 눌러야 편집 화면으로 간다.
   const [confirmed, setConfirmed] = useState(false);
   const editing = Boolean(bothTaken) && confirmed;
+  // 편집 중에는 하단 메뉴를 숨긴다. 화면을 벗어나면 다시 보인다.
+  useEffect(() => {
+    if (!editing) return;
+    document.documentElement.setAttribute("data-hide-nav", "");
+    return () => document.documentElement.removeAttribute("data-hide-nav");
+  }, [editing]);
   const aspect = smallAspect;
 
   const wide = wideMap[facing] ?? null;
@@ -1351,7 +1357,7 @@ export default function DualShot() {
           </div>
 
           {/* 편집 도구 탭: 화면 아래(하단 메뉴 바로 위)에 고정한다. 선택된 탭은 위쪽 굵은 선과 선택 색으로 표시한다. */}
-          <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 border-t bg-background">
+          <div className="fixed inset-x-0 bottom-0 z-10 border-t bg-background pb-[env(safe-area-inset-bottom)]">
             <div role="tablist" aria-label="편집 도구" className="mx-auto flex max-w-xl">
               {TABS.map((t) => (
                 <button
