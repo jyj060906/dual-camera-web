@@ -14,6 +14,8 @@ import { Suspense } from "react";
 import { AuthProvider } from "@/lib/auth";
 import BottomNav from "@/components/BottomNav";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
+import Splash from "@/components/Splash";
+import SplashController from "@/components/SplashController";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -90,7 +92,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         />
       </head>
       <body className="min-h-full flex flex-col">
+        {/* 시작 화면: 맨 먼저 그려지고, 앱이 준비되면 SplashController가 숨긴다 */}
+        <Splash />
         <AuthProvider>
+          <Suspense fallback={null}>
+            <SplashController />
+          </Suspense>
           {children}
           {/* 현재 주소(usePathname)는 요청 때 정해지는 값이라 Suspense로 감싼다 */}
           <Suspense fallback={null}>
