@@ -10,6 +10,7 @@ import Logo from "./Logo";
 import {
   applyZoom,
   detectWide,
+  endedProblem,
   digitalZoomOf,
   openCamera,
   cameraProblem,
@@ -35,6 +36,7 @@ import {
   type Pt,
 } from "@/lib/gesture";
 import PhotoImg from "./PhotoImg";
+import { useMounted } from "@/lib/useMounted";
 import {
   EXPORT_HEIGHT,
   EXPORT_WIDTH,
@@ -51,6 +53,8 @@ import {
   DEFAULT_BORDER,
   OUTLINE_WIDTH_EM,
   TEXT_SIZE_MAX,
+  TEXT_SCALE_MAX,
+  TEXT_SCALE_MIN,
   TEXT_SIZE_MIN,
   NO_ADJUST,
   NO_XFORM,
@@ -109,30 +113,6 @@ const CROP_RATIOS = [
 const SLOT_LABEL: Record<Slot, string> = { big: "큰 사진", small: "작은 사진" };
 // 촬영 순서대로 배치한다: 첫 번째로 찍은 사진은 큰 사진, 두 번째로 찍은 사진은 작은 사진.
 const SHOT_LABEL: Record<Slot, string> = { big: "첫 번째", small: "두 번째" };
-
-const FAVORITES_KEY = "dual-camera.favoriteColors";
-const MAX_FAVORITES = 20;
-
-// 즐겨찾기 색상은 이 브라우저에만 저장한다(로그인 전이라 서버에 두지 않는다).
-function loadFavorites(): string[] {
-  try {
-    const raw = window.localStorage.getItem(FAVORITES_KEY);
-    const list: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(list)
-      ? list.filter((c): c is string => typeof c === "string").slice(0, MAX_FAVORITES)
-      : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveFavorites(list: string[]) {
-  try {
-    window.localStorage.setItem(FAVORITES_KEY, JSON.stringify(list));
-  } catch {
-    // 저장이 막힌 환경에서는 이번 접속 동안만 유지된다.
-  }
-}
 
 const TEXT_COLORS = ["#ffffff", "#000000", "#ec4899", "#facc15", "#38bdf8"];
 
@@ -198,15 +178,38 @@ const RING = 0; // 시안처럼 사진이 화면 폭에 꽉 차게 보인다(빈
 const STAGE_PCT = 100 / (1 + 2 * RING); // 보이는 편집 영역 대비 사진 틀의 크기(%)
 const STAGE_OFFSET_PCT = (RING / (1 + 2 * RING)) * 100; // 사진 틀의 왼쪽·위 위치(%)
 
-// 편집 도구 탭(아이콘 + 이름). 저장·게시는 위쪽 "게시" 버튼으로 들어가고, 크기 조절·자르기는 사진 옆 세로 아이콘으로 연다.
-const TABS = [
+// 편집 도구. 사진 오른쪽 가장자리의 세로 막대에 아이콘으로 둔다(맨 위가 T). 저장·게시는 위쪽 "게시" 버튼으로 들어간다.
+// 텍스트(T)는 패널이 아니라 사진 위에서 바로 입력하는 모드를 연다. 나머지는 아래에 패널이 열린다.
+const TOOLS = [
+  { id: "text", label: "텍스트", Icon: TextIcon },
   { id: "filter", label: "필터", Icon: FilterIcon },
   { id: "adjust", label: "보정", Icon: AdjustIcon },
-  { id: "text", label: "텍스트", Icon: TextIcon },
   { id: "layout", label: "프레임", Icon: FrameIcon },
+  { id: "size", label: "크기 조절", Icon: ResizeIcon },
+  { id: "crop", label: "사진 자르기", Icon: CropIcon },
 ] as const;
 
-type TabId = (typeof TABS)[number]["id"] | "save" | "size" | "crop";
+type TabId = "filter" | "adjust" | "layout" | "size" | "crop" | "save";
+
+// 손가락 탭·쓸기의 시간 간격을 잴 때 쓴다. 터치 이벤트 안에서만 부른다.
+const nowMs = () => Date.now();
+
+// 키보드가 올라오면 보이는 영역(visual viewport)이 줄어든다. 편집 화면을 그 크기에 맞추려고 위치·높이를 읽는다.
+function subscribeVisualViewport(cb: () => void) {
+  const v = window.visualViewport;
+  v?.addEventListener("resize", cb);
+  v?.addEventListener("scroll", cb);
+  window.addEventListener("resize", cb);
+  return () => {
+    v?.removeEventListener("resize", cb);
+    v?.removeEventListener("scroll", cb);
+    window.removeEventListener("resize", cb);
+  };
+}
+const readVisualViewport = () => {
+  const v = window.visualViewport;
+  return v ? `${Math.round(v.offsetTop)}|${Math.round(v.height)}` : "";
+};
 
 const EXPORT_SIZE_LABEL = `${EXPORT_WIDTH}×${EXPORT_HEIGHT}`;
 
@@ -246,11 +249,8 @@ export default function DualShot() {
   const [texts, setTexts] = useState<TextItem[]>([]);
   const [selectedText, setSelectedText] = useState<number | null>(null);
   const [editingText, setEditingText] = useState<number | null>(null);
-  const [tab, setTab] = useState<TabId>("filter");
+  const [tab, setTab] = useState<TabId | null>(null);
   const nextTextId = useRef(1);
-  const [favorites, setFavorites] = useState<string[]>(() =>
-    typeof window === "undefined" ? [] : loadFavorites(),
-  );
   const [format, setFormat] = useState<"jpg" | "png">("jpg");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -322,10 +322,15 @@ export default function DualShot() {
     zoomRef.current = zoom;
   });
 
+  // 서버에서 그릴 때는 모바일인지 알 수 없어서 PC로 보고 시작한다. 브라우저에 붙은 뒤에 켜야, 처음에 엉뚱한 카메라를 한 번 요청했다가
+  // 곧바로 다시 요청하는 일(권한 안내가 두 번 뜨는 원인)이 없다.
+  const mounted = useMounted();
+
   useEffect(() => {
-    if (bothTaken) return;
+    if (bothTaken || !mounted) return;
     let cancelled = false;
     const videoEl = videoRef.current;
+    let detachEnded: (() => void) | null = null;
     streamRef.current?.getTracks().forEach((t) => t.stop());
 
     (async () => {
@@ -357,6 +362,15 @@ export default function DualShot() {
         return;
       }
       streamRef.current = stream;
+      // 켜진 뒤에 카메라가 저절로 꺼지면(권한을 끔·다른 앱이 가져감) 안내를 보여 준다. 우리가 직접 멈춘 경우에는 이 이벤트가 오지 않는다.
+      const track = stream.getVideoTracks()[0];
+      if (track) {
+        const onEnded = () => {
+          if (!cancelled) void endedProblem().then((p) => !cancelled && setCameraErr(p));
+        };
+        track.addEventListener("ended", onEnded);
+        detachEnded = () => track.removeEventListener("ended", onEnded);
+      }
       try {
         const caps = stream.getVideoTracks()[0]?.getCapabilities?.() as (MediaTrackCapabilities & { torch?: boolean }) | undefined;
         setTorchOk(facing === "environment" && Boolean(caps?.torch));
@@ -374,6 +388,7 @@ export default function DualShot() {
     // 카메라를 끄거나 화면을 나갈 때 모든 track을 멈추고 미리보기에서도 뗀다. 안 그러면 다음에 켤 때 "카메라 사용 중" 오류가 난다.
     return () => {
       cancelled = true;
+      detachEnded?.();
       liveSlotRef.current = null;
       setTorchOk(false);
       streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -382,7 +397,35 @@ export default function DualShot() {
     };
     // wideMap은 처음 한 번 읽는 값이라 의존성에 넣지 않는다(넣으면 감지 직후 카메라가 다시 켜진다).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slot, isMobile, bothTaken, facing, wideLens, retryCount]);
+  }, [mounted, isMobile, bothTaken, facing, wideLens, retryCount]);
+
+  // 같은 카메라로 다음 사진을 찍을 때(PC)는 카메라를 다시 켜지 않고, 지금 몇 번째 사진용인지만 바꾼다.
+  // 카메라 방향이 바뀌어 다시 켜는 중이면 stream이 없으므로 건드리지 않는다(새로 붙을 때 정해진다).
+  useEffect(() => {
+    if (streamRef.current) liveSlotRef.current = slot;
+  }, [slot]);
+
+  // 권한이 거부된 상태에서 사용자가 설정에서 허용하면 자동으로 다시 켠다(새로고침이나 '다시 시도'를 누르지 않아도).
+  useEffect(() => {
+    if (!cameraErr?.denied) return;
+    let off = false;
+    let status: PermissionStatus | null = null;
+    const onChange = () => {
+      if (status?.state === "granted") setRetryCount((n) => n + 1);
+    };
+    navigator.permissions
+      ?.query({ name: "camera" as PermissionName })
+      .then((s) => {
+        if (off) return;
+        status = s;
+        s.addEventListener("change", onChange);
+      })
+      .catch(() => undefined);
+    return () => {
+      off = true;
+      status?.removeEventListener("change", onChange);
+    };
+  }, [cameraErr]);
 
   // 연속 줌 방식은 카메라를 다시 켜지 않고 배율만 바꾼다.
   useEffect(() => {
@@ -499,8 +542,8 @@ export default function DualShot() {
       {
         id,
         text: "",
-        x: 30,
-        y: 40,
+        x: 34,
+        y: 44,
         size: 9,
         color: "#ffffff",
         weight: 700,
@@ -586,21 +629,26 @@ export default function DualShot() {
     }
   }
 
-  function addFavorite(color: string) {
-    setFavorites((f) => {
-      const next = [color, ...f.filter((c) => c !== color)].slice(0, MAX_FAVORITES);
-      saveFavorites(next);
-      return next;
-    });
+  // 글자 입력을 끝낸다(완료 버튼, 입력창에서 벗어남). 키보드가 닫히고 어두운 막이 사라지며, 글자는 사진에 남는다. 비어 있으면 지운다.
+  const textControlsRef = useRef<HTMLDivElement>(null);
+  function finishEditing() {
+    const id = editingText;
+    if (id === null) return;
+    const t = texts.find((x) => x.id === id);
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    setEditingText(null);
+    if (t && !t.text.trim()) removeText(id);
   }
-
-  function removeFavorite(color: string) {
-    setFavorites((f) => {
-      const next = f.filter((c) => c !== color);
-      saveFavorites(next);
-      return next;
-    });
+  // 조절 줄을 눌러도 입력창의 포커스(키보드)가 그대로 남도록 다시 입력창으로 돌려놓는다.
+  function refocusText() {
+    stageRef.current?.querySelector<HTMLTextAreaElement>('textarea[aria-label="텍스트 직접 수정"]')?.focus({ preventScroll: true });
   }
+  const visualViewportKey = useSyncExternalStore(subscribeVisualViewport, readVisualViewport, () => "");
+  // 글자를 입력하는 중이면 키보드를 뺀 보이는 영역에 화면을 맞춘다. 사진은 퍼센트 기준이라 글자 위치는 그대로이고,
+  // 사진이 줄어든 만큼 입력 중인 글자와 커서가 항상 키보드 위에 보인다.
+  const [vvTop, vvHeight] = visualViewportKey ? visualViewportKey.split("|").map(Number) : [0, 0];
+  const rootStyle: React.CSSProperties = editingText !== null && vvHeight > 0 ? { top: vvTop, height: vvHeight } : { bottom: 0 };
+  const editingItem = editingText === null ? null : (texts.find((x) => x.id === editingText) ?? null);
 
   function removeText(id: number) {
     setTexts((t) => t.filter((x) => x.id !== id));
@@ -628,11 +676,19 @@ export default function DualShot() {
     if (pendingEdit.current) clearTimeout(pendingEdit.current.timer);
     pendingEdit.current = null;
   }
+  // 한 번 탭하면 선택만 되고(손잡이가 나타난다), 같은 글자를 0.35초 안에 한 번 더 탭하면 그 자리에서 고친다.
+  const lastTap = useRef<{ id: number; time: number } | null>(null);
   function onStageClick() {
     const p = pendingEdit.current;
     if (!p) return;
     clearPendingEdit();
-    setEditingText(p.id);
+    const now = nowMs();
+    if (lastTap.current && lastTap.current.id === p.id && now - lastTap.current.time < 350) {
+      lastTap.current = null;
+      setEditingText(p.id);
+    } else {
+      lastTap.current = { id: p.id, time: now };
+    }
   }
   const clampSize = (n: number) => Math.min(Math.max(n, TEXT_SIZE_MIN), TEXT_SIZE_MAX);
 
@@ -641,7 +697,6 @@ export default function DualShot() {
     const item = texts.find((x) => x.id === id);
     if (!stage || !item) return;
     setSelectedText(id);
-    setTab("text");
     stage.setPointerCapture(e.pointerId);
     textPtrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     textGesture.current = {
@@ -711,6 +766,46 @@ export default function DualShot() {
     }
   }
 
+  // 선택된 글자의 왼쪽·오른쪽·위·아래 손잡이를 끌면 글자 모양을 가로 또는 세로로만 늘이고 줄인다(서로 따로 조절된다).
+  // 반대쪽 변은 그대로 두고, 끈 변만 손가락을 따라간다. 늘이고 줄인 값은 글자에 저장되어 다시 열어도 유지된다.
+  function startTextSide(e: React.PointerEvent<HTMLButtonElement>, side: "left" | "right" | "top" | "bottom") {
+    e.stopPropagation();
+    e.preventDefault();
+    const id = selectedText;
+    const item = texts.find((x) => x.id === id);
+    const stage = stageRef.current;
+    const el = id === null ? null : stage?.querySelector<HTMLElement>(`[data-text-id="${id}"]`);
+    if (id === null || !item || !stage || !el) return;
+    const r = el.getBoundingClientRect();
+    const sr = stage.getBoundingClientRect();
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    const horizontal = side === "left" || side === "right";
+    const base = horizontal ? item.scaleX : item.scaleY;
+    const len0 = Math.max(horizontal ? r.width : r.height, 8);
+    const target = e.currentTarget;
+    target.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => {
+      const d = horizontal ? ev.clientX - x0 : ev.clientY - y0;
+      const sign = side === "right" || side === "bottom" ? 1 : -1;
+      const next = Math.min(Math.max((base * (len0 + sign * d)) / len0, TEXT_SCALE_MIN), TEXT_SCALE_MAX);
+      const len = (len0 * next) / base; // 한계에 걸린 뒤의 실제 길이
+      const patch: Partial<TextItem> = horizontal ? { scaleX: next } : { scaleY: next };
+      // 왼쪽·위 손잡이는 그 변이 손가락을 따라가므로 글자의 기준 위치도 같이 옮긴다.
+      if (side === "left") patch.x = item.x + ((len0 - len) / sr.width) * 100;
+      if (side === "top") patch.y = item.y + ((len0 - len) / sr.height) * 100;
+      updateText(id, patch);
+    };
+    const up = () => {
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", up);
+      target.removeEventListener("pointercancel", up);
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", up);
+    target.addEventListener("pointercancel", up);
+  }
+
   // 선택된 글자 오른쪽 아래 손잡이를 끌어 크기를 바꾼다. 글자의 왼쪽 위 모서리를 기준으로 멀어지면 커지고 가까워지면 작아진다.
   function startTextResize(e: React.PointerEvent<HTMLButtonElement>) {
     e.stopPropagation();
@@ -769,10 +864,44 @@ export default function DualShot() {
     };
   }
 
+  // ── 필터 넘기기 ──
+  // 큰 사진의 빈 곳(글자·작은 사진·손잡이가 아닌 곳)을 한 손가락으로 좌우로 쓸면 필터가 바뀐다. 손가락을 떼는 순간 바로 적용된다.
+  // 왼쪽으로 쓸면 다음 필터, 오른쪽으로 쓸면 이전 필터이고, 목록의 맨 앞은 "원본"이라 끝까지 가면 다시 처음으로 돌아온다.
+  // 글자를 입력하는 중이거나 글자가 선택되어 있으면(글자를 만지는 중이면) 동작하지 않는다.
+  // 필터는 사진 전체의 분위기라서 큰 사진과 작은 사진에 같이 적용한다(사진마다 따로 고르려면 필터 도구를 쓴다).
+  const swipe = useRef<{ id: number; x: number; y: number; t: number } | null>(null);
+  const [filterToast, setFilterToast] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    },
+    [],
+  );
+  function cycleFilter(dir: 1 | -1) {
+    const i = Math.max(0, FILTERS.findIndex((f) => f.id === filters.big));
+    const next = FILTERS[(i + dir + FILTERS.length) % FILTERS.length];
+    setFilters({ big: next.id, small: next.id });
+    setFilterToast(next.label);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setFilterToast(null), 900);
+  }
+
   function onStageDown(e: React.PointerEvent<HTMLDivElement>) {
     const stage = stageRef.current;
     const el = e.target as HTMLElement;
     clearPendingEdit();
+    // 두 번째 손가락이 닿으면 쓸어 넘기기가 아니라 확대·축소다.
+    if (swipe.current) swipe.current = null;
+    else if (
+      editingText === null &&
+      selectedText === null &&
+      pointers.current.size === 0 &&
+      !el.closest("[data-text]") &&
+      el.closest<HTMLElement>("[data-photo]")?.dataset.photo === "big"
+    ) {
+      swipe.current = { id: e.pointerId, x: e.clientX, y: e.clientY, t: nowMs() };
+    }
     // 글자를 누른 채라면 이 손가락은 확대·축소용이다(선택도 풀지 않는다).
     if (textGesture.current) {
       startTextPinch(e);
@@ -787,8 +916,8 @@ export default function DualShot() {
       if (editingText !== id) startTextDown(e, id);
       return;
     }
-    // 텍스트 탭에서는 글자를 다루다 사진이 딸려 움직이지 않게 사진 조작을 끈다.
-    if (!stage || tab === "text") return;
+    // 글자를 입력하는 중에는 사진이 딸려 움직이지 않게 사진 조작을 끈다.
+    if (!stage || editingText !== null) return;
     stage.setPointerCapture(e.pointerId);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
@@ -824,6 +953,8 @@ export default function DualShot() {
   }
 
   function onStageMove(e: React.PointerEvent<HTMLDivElement>) {
+    const sw = swipe.current;
+    if (sw && sw.id === e.pointerId && Math.abs(e.clientY - sw.y) > 70 && Math.abs(e.clientY - sw.y) > Math.abs(e.clientX - sw.x)) swipe.current = null; // 세로로 끄는 중이다
     if (textPtrs.current.has(e.pointerId)) {
       moveText(e);
       return;
@@ -866,6 +997,13 @@ export default function DualShot() {
   }
 
   function onStageUp(e: React.PointerEvent<HTMLDivElement>, cancelled = false) {
+    const sw = swipe.current;
+    if (sw && sw.id === e.pointerId) {
+      swipe.current = null;
+      const dx = e.clientX - sw.x;
+      const dy = e.clientY - sw.y;
+      if (!cancelled && Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 1.8 && nowMs() - sw.t < 1000) cycleFilter(dx < 0 ? 1 : -1);
+    }
     if (textPtrs.current.has(e.pointerId)) {
       upText(e, cancelled);
       return;
@@ -882,7 +1020,7 @@ export default function DualShot() {
     // 거의 움직이지 않은 한 손가락 탭이다. 같은 사진을 빠르게(0.35초 안, 30px 이내) 두 번 탭하면 위치와 크기를 서로 바꾼다.
     // 한 번만 탭한 것은 아무 일도 하지 않는다(실수로 바뀌지 않도록).
     if (cancelled || g.moved) return;
-    const now = Date.now();
+    const now = nowMs();
     const prev = photoTap.current;
     if (prev && prev.target === g.target && now - prev.time < 350 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 30) {
       photoTap.current = null;
@@ -945,7 +1083,7 @@ export default function DualShot() {
   // ── 네 모서리 조절점 ──
   // 선택한 사진(editSlot)의 변형된 모양 네 모서리에 동그라미를 얹는다. 작은 사진은 반대쪽 모서리를 고정한 채 가로·세로를 따로,
   // 큰 사진은 가운데를 기준으로 비율을 유지하며 확대·축소만 된다. 사진 틀의 화면 위치는 DOM에서 직접 재서 쓴다(프레임·구성마다 달라서).
-  const showHandles = editing && tab !== "text";
+  const showHandles = editing && editingText === null;
   // 겹치기 구성의 작은 사진은 프레임 자체의 크기·모양을, 그 밖에는 프레임 안의 사진을 바꾼다.
   const frameHandles = editSlot === "small";
   type HandleBox = { left: number; top: number; width: number; height: number; vw: number; vh: number };
@@ -983,7 +1121,7 @@ export default function DualShot() {
   }, [editing]);
 
   // 선택한 글자의 오른쪽 위 모서리 위치(편집 영역 기준). 선택이 풀리거나 글자를 직접 고치는 중에는 없다.
-  const [deleteBtn, setDeleteBtn] = useState<{ x: number; y: number; bx: number; by: number } | null>(null);
+  const [deleteBtn, setDeleteBtn] = useState<{ x: number; y: number; bx: number; by: number; l: number } | null>(null);
   // 글자는 끌려 움직이므로 렌더마다 재고, 값이 같으면 상태를 바꾸지 않는다(무한 갱신 없음).
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
@@ -998,7 +1136,7 @@ export default function DualShot() {
     }
     const vr = view.getBoundingClientRect();
     const tr = el.getBoundingClientRect();
-    const next = { x: tr.right - vr.left, y: tr.top - vr.top, bx: tr.right - vr.left, by: tr.bottom - vr.top };
+    const next = { x: tr.right - vr.left, y: tr.top - vr.top, bx: tr.right - vr.left, by: tr.bottom - vr.top, l: tr.left - vr.left };
     setDeleteBtn((prev) =>
       prev && (Object.keys(next) as (keyof typeof next)[]).every((k) => Math.abs(prev[k] - next[k]) < 0.5) ? prev : next,
     );
@@ -1268,28 +1406,48 @@ export default function DualShot() {
       )}
 
       {editing && (
-        <div className="fixed inset-0 z-10 flex flex-col bg-background">
+        <div
+          className="fixed inset-x-0 top-0 z-10 flex flex-col bg-background"
+          style={rootStyle}
+        >
           {/* 화면 전체를 쓴다: 위에 머리글, 그 아래 사진, 맨 아래에 도구 패널과 도구 탭. 남는 높이는 머리글 칸이 가져간다. */}
           <div className="flex min-h-0 flex-1 flex-col [container-type:size]">
             <div className="flex min-h-16 flex-1 items-end border-b">
             <div className="mx-auto flex h-16 w-full max-w-xl items-center justify-between px-4">
-              <button
-                type="button"
-                onClick={() => {
-                  retake("big");
-                  retake("small");
-                }}
-                className="flex min-h-11 items-center gap-1 text-base font-bold"
-              >
-                <span aria-hidden>‹</span> 다시 찍기
-              </button>
-              <button
-                type="button"
-                onClick={() => setTab("save")}
-                className={`h-11 px-6 text-base font-extrabold ${tab === "save" ? "bg-sel text-sel-ink ring-1 ring-foreground" : "bg-foreground text-background"}`}
-              >
-                게시
-              </button>
+              {editingText === null ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    retake("big");
+                    retake("small");
+                  }}
+                  className="flex min-h-11 items-center gap-1 text-base font-bold"
+                >
+                  <span aria-hidden>‹</span> 다시 찍기
+                </button>
+              ) : (
+                <span />
+              )}
+              {editingText === null ? (
+                <button
+                  type="button"
+                  onClick={() => setTab("save")}
+                  className={`h-11 px-6 text-base font-extrabold ${tab === "save" ? "bg-sel text-sel-ink ring-1 ring-foreground" : "bg-foreground text-background"}`}
+                >
+                  게시
+                </button>
+              ) : (
+                // 키보드를 닫고 어두운 막을 걷고, 글자는 사진에 남긴다.
+                <button
+                  type="button"
+                  // 누르는 순간 입력창에서 포커스가 빠지며 먼저 끝나 버리지 않도록 기본 동작을 막는다.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={finishEditing}
+                  className="h-11 px-5 text-base font-extrabold"
+                >
+                  완료
+                </button>
+              )}
             </div>
             </div>
             {/* 사진은 화면 폭에 꽉 차게(3:4). 남는 높이는 위쪽 머리글 칸이 가져간다. */}
@@ -1376,6 +1534,8 @@ export default function DualShot() {
                       </div>
                     </div>
                   </div>
+                  {/* 글자를 입력하는 동안 사진을 살짝 어둡게 해서 글자가 잘 보이게 한다(완료를 누르면 걷힌다). */}
+                  {editingText !== null && <div aria-hidden data-text-dim className="pointer-events-none absolute inset-0 bg-black/45" />}
                   {texts.map((t) => {
                     const style: React.CSSProperties = {
                       left: `${t.x}%`,
@@ -1429,10 +1589,11 @@ export default function DualShot() {
                             onKeyDown={(e) => {
                               if (e.key === "Escape") e.currentTarget.blur();
                             }}
-                            onBlur={() => {
-                              setEditingText(null);
-                              // 아무것도 쓰지 않고 끝내면 빈 글자 층은 없앤다.
-                              if (!t.text.trim()) removeText(t.id);
+                            onBlur={(e) => {
+                              // 키보드 위 조절 줄(글꼴·색·크기·윤곽선)로 포커스가 옮겨 가는 것은 입력이 끝난 것이 아니다.
+                              const next = e.relatedTarget as Node | null;
+                              if (next && textControlsRef.current?.contains(next)) return;
+                              finishEditing();
                             }}
                             className="col-start-1 row-start-1 m-0 resize-none overflow-hidden whitespace-pre border-0 bg-transparent p-0 leading-tight outline-none placeholder:text-current placeholder:opacity-50"
                             style={{
@@ -1512,6 +1673,30 @@ export default function DualShot() {
                     <span className="block h-[18px] w-[18px] rounded-full border-2 border-black bg-white shadow" />
                   </button>
                 )}
+                {deleteBtn &&
+                  selectedText !== null &&
+                  (
+                    [
+                      ["left", "왼쪽", deleteBtn.l, (deleteBtn.y + deleteBtn.by) / 2],
+                      ["right", "오른쪽", deleteBtn.bx, (deleteBtn.y + deleteBtn.by) / 2],
+                      ["top", "위", (deleteBtn.l + deleteBtn.bx) / 2, deleteBtn.y],
+                      ["bottom", "아래", (deleteBtn.l + deleteBtn.bx) / 2, deleteBtn.by],
+                    ] as const
+                  ).map(([side, label, hx, hy]) => (
+                    <button
+                      key={side}
+                      type="button"
+                      // eslint-disable-next-line react-hooks/refs -- 손으로 끌 때만 실행되는 이벤트 핸들러다.
+                      onPointerDown={(e) => startTextSide(e, side)}
+                      aria-label={`글자 ${label} 손잡이`}
+                      className={`absolute z-20 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center ${side === "left" || side === "right" ? "cursor-ew-resize" : "cursor-ns-resize"}`}
+                      style={{ left: hx, top: hy, touchAction: "none" }}
+                    >
+                      <span
+                        className={`block border-2 border-black bg-white shadow ${side === "left" || side === "right" ? "h-[22px] w-[10px]" : "h-[10px] w-[22px]"} rounded-full`}
+                      />
+                    </button>
+                  ))}
                 {deleteBtn && selectedText !== null && (
                   <button
                     onClick={() => removeText(selectedText)}
@@ -1526,30 +1711,43 @@ export default function DualShot() {
                 )}
               </div>
 
-              {/* 사진 옆 세로 아이콘: 크기 조절·사진 자르기 */}
-              <div className="absolute right-2 top-2 z-10 flex flex-col gap-1 rounded-xl bg-black/35 p-1 backdrop-blur-sm">
-                {(
-                  [
-                    ["size", "크기 조절", ResizeIcon],
-                    ["crop", "사진 자르기", CropIcon],
-                  ] as const
-                ).map(([id, label, Icon]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-label={label}
-                    title={label}
-                    aria-pressed={tab === id}
-                    onClick={() => setTab(id)}
-                    className={`flex h-11 w-11 items-center justify-center rounded-lg ${tab === id ? "bg-white text-black shadow-sm" : "text-white/85"}`}
-                  >
-                    <Icon className="h-5 w-5" />
-                  </button>
-                ))}
-              </div>
+              {/* 오른쪽 가장자리 세로 도구 막대. 맨 위가 T(텍스트)이고, 글자를 입력하는 동안에는 숨긴다. */}
+              {editingText === null && (
+                <div role="toolbar" aria-label="편집 도구" aria-orientation="vertical" className="absolute right-2 top-2 z-10 flex flex-col gap-1 rounded-xl bg-black/35 p-1 backdrop-blur-sm">
+                  {TOOLS.map(({ id, label, Icon }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-label={label}
+                      title={label}
+                      aria-pressed={id === "text" ? undefined : tab === id}
+                      onClick={() => {
+                        if (id === "text") {
+                          // 패널을 닫고, 사진 위에 새 글자를 만들어 바로 입력한다.
+                          setTab(null);
+                          addText();
+                        } else {
+                          setTab((cur) => (cur === id ? null : id));
+                        }
+                      }}
+                      className={`flex h-11 w-11 items-center justify-center rounded-lg ${tab === id ? "bg-white text-black shadow-sm" : "text-white/90"}`}
+                    >
+                      <Icon className="h-5 w-5" />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* 쓸어 넘긴 필터 이름을 잠깐 보여 준다. */}
+              {filterToast !== null && (
+                <div role="status" className="pointer-events-none absolute inset-x-0 top-1/2 z-20 flex -translate-y-1/2 justify-center">
+                  <span className="rounded-full bg-black/60 px-5 py-2 text-lg font-bold text-white">{filterToast}</span>
+                </div>
+              )}
             </div>
           </div>
 
+          {tab !== null && editingText === null && (
           <div className="max-h-[36dvh] flex-none overflow-y-auto border-t px-4 py-3">
           {tab === "layout" && (
             <div className="flex flex-col gap-3">
@@ -1801,220 +1999,6 @@ export default function DualShot() {
             </div>
           )}
 
-          {tab === "text" && (
-            <div className="flex flex-col gap-3 text-sm">
-              <button
-                onClick={() => addText()}
-                className="rounded-lg border border-pink-500 py-1 text-pink-600"
-              >
-                + 텍스트 추가
-              </button>
-              {texts.length > 0 && (
-                <p className="text-xs text-zinc-500">
-                  사진 위의 글자를 누르면 그 자리에서 바로 고칠 수 있어요. 끌면 옮기고, 두 손가락을 벌리거나 오른쪽 아래 동그라미를 끌면 크기가 바뀌어요. 끝내려면 바깥을 누르세요.
-                </p>
-              )}
-              {texts.length > 0 && (
-                <div className="flex gap-2 overflow-x-auto">
-                  {texts.map((t) => (
-                    <button
-                      key={t.id}
-                      onClick={() => setSelectedText((cur) => (cur === t.id ? null : t.id))}
-                      className={`max-w-28 shrink-0 truncate rounded-none border px-3 py-1 ${
-                        selectedText === t.id
-                          ? "border-pink-500 bg-sel text-sel-ink"
-                          : ""
-                      }`}
-                    >
-                      {t.text.replace(/\n/g, " ") || "(빈 텍스트)"}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {texts.find((t) => t.id === selectedText) && (
-                <>
-                  <label className="flex items-center gap-3">
-                    <span className="w-10">크기</span>
-                    <input
-                      type="range"
-                      min={TEXT_SIZE_MIN}
-                      max={TEXT_SIZE_MAX}
-                      value={texts.find((t) => t.id === selectedText)!.size}
-                      onChange={(e) =>
-                        updateText(selectedText!, { size: Number(e.target.value) })
-                      }
-                      className="flex-1"
-                    />
-                  </label>
-                  <div className="flex gap-2 overflow-x-auto pb-1">
-                    {FONTS.map((f) => (
-                      <button
-                        key={f.id}
-                        onClick={() => updateText(selectedText!, { font: f.id })}
-                        className={`shrink-0 whitespace-nowrap rounded-none border px-3 py-1 ${
-                          texts.find((t) => t.id === selectedText)!.font === f.id
-                            ? "border-pink-500 bg-sel text-sel-ink"
-                            : ""
-                        }`}
-                        style={{ fontFamily: fontCss(f.id) }}
-                      >
-                        {f.label}
-                      </button>
-                    ))}
-                  </div>
-                  {(
-                    [
-                      ["weight", "두께", 100, 900, 100],
-                      ["scaleY", "세로 길이", 50, 400, 10],
-                      ["scaleX", "가로 폭", 50, 200, 10],
-                    ] as [keyof TextItem, string, number, number, number][]
-                  ).map(([key, label, min, max, step]) => (
-                    <label key={key} className="flex items-center gap-3">
-                      <span className="w-16">{label}</span>
-                      <input
-                        type="range"
-                        min={min}
-                        max={max}
-                        step={step}
-                        value={
-                          texts.find((t) => t.id === selectedText)![key] as number
-                        }
-                        onChange={(e) =>
-                          updateText(selectedText!, {
-                            [key]: Number(e.target.value),
-                          })
-                        }
-                        className="flex-1"
-                      />
-                    </label>
-                  ))}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="w-10">색</span>
-                    {TEXT_COLORS.map((c) => (
-                      <button
-                        key={c}
-                        onClick={() => updateText(selectedText!, { color: c })}
-                        aria-label={`색상 ${c}`}
-                        className={`h-7 w-7 rounded-full border ${
-                          texts.find((t) => t.id === selectedText)!.color === c
-                            ? "ring-2 ring-pink-500 ring-offset-1"
-                            : ""
-                        }`}
-                        style={{ background: c }}
-                      />
-                    ))}
-                    <label
-                      className="relative flex h-7 cursor-pointer items-center gap-1 rounded-none border px-2 text-xs"
-                      title="색상 직접 고르기"
-                    >
-                      <input
-                        type="color"
-                        value={texts.find((t) => t.id === selectedText)!.color}
-                        onChange={(e) =>
-                          updateText(selectedText!, { color: e.target.value })
-                        }
-                        className="h-6 w-8 cursor-pointer border border-foreground bg-background p-0.5"
-                      />
-                      직접 선택
-                    </label>
-                    <button
-                      onClick={() =>
-                        addFavorite(texts.find((t) => t.id === selectedText)!.color)
-                      }
-                      className="h-7 rounded-none border border-pink-500 px-2 text-xs text-pink-600"
-                    >
-                      ★ 보관함에 추가
-                    </button>
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <span className="text-xs text-zinc-500">
-                      색상 보관함 {favorites.length > 0 ? "(누르면 적용)" : ""}
-                    </span>
-                    {favorites.length === 0 ? (
-                      <p className="text-xs text-zinc-400">
-                        자주 쓰는 색을 ★로 추가해 두세요.
-                      </p>
-                    ) : (
-                      <div className="flex flex-wrap gap-2">
-                        {favorites.map((c) => (
-                          <span key={c} className="relative">
-                            <button
-                              onClick={() => updateText(selectedText!, { color: c })}
-                              aria-label={`보관함 색상 ${c}`}
-                              className="h-7 w-7 rounded-full border"
-                              style={{ background: c }}
-                            />
-                            <button
-                              onClick={() => removeFavorite(c)}
-                              aria-label={`보관함에서 ${c} 삭제`}
-                              className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-zinc-700 text-[10px] leading-none text-white"
-                            >
-                              ×
-                            </button>
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="w-10">윤곽선</span>
-                    <button
-                      type="button"
-                      aria-pressed={texts.find((t) => t.id === selectedText)!.outline}
-                      onClick={() =>
-                        updateText(selectedText!, { outline: !texts.find((t) => t.id === selectedText)!.outline })
-                      }
-                      className={`h-11 min-w-20 border px-4 font-bold ${
-                        texts.find((t) => t.id === selectedText)!.outline ? "border-foreground bg-foreground text-background" : ""
-                      }`}
-                    >
-                      {texts.find((t) => t.id === selectedText)!.outline ? "켜짐" : "꺼짐"}
-                    </button>
-                  </div>
-                  {texts.find((t) => t.id === selectedText)!.outline && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="w-10">윤곽색</span>
-                      {TEXT_COLORS.map((c) => (
-                        <button
-                          key={c}
-                          type="button"
-                          onClick={() => updateText(selectedText!, { outlineColor: c })}
-                          aria-label={`윤곽선 색상 ${c}`}
-                          aria-pressed={texts.find((t) => t.id === selectedText)!.outlineColor.toLowerCase() === c}
-                          className={`h-7 w-7 rounded-full border ${
-                            texts.find((t) => t.id === selectedText)!.outlineColor.toLowerCase() === c
-                              ? "ring-2 ring-foreground ring-offset-1"
-                              : ""
-                          }`}
-                          style={{ background: c }}
-                        />
-                      ))}
-                      <label
-                        className="relative flex h-7 cursor-pointer items-center gap-1 rounded-none border px-2 text-xs"
-                        title="윤곽선 색 직접 고르기"
-                      >
-                        <input
-                          type="color"
-                          aria-label="윤곽선 색 직접 고르기"
-                          value={texts.find((t) => t.id === selectedText)!.outlineColor}
-                          onChange={(e) => updateText(selectedText!, { outlineColor: e.target.value })}
-                          className="h-6 w-8 cursor-pointer border border-foreground bg-background p-0.5"
-                        />
-                        직접 선택
-                      </label>
-                    </div>
-                  )}
-                  <button
-                    onClick={() => removeText(selectedText!)}
-                    className="self-end text-zinc-500 underline"
-                  >
-                    이 텍스트 삭제
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-
           {tab === "save" && (
             <div className="flex flex-col gap-3 text-sm">
               <div className="flex items-center gap-2">
@@ -2049,28 +2033,128 @@ export default function DualShot() {
             </div>
           )}
           </div>
+          )}
 
-          {/* 편집 도구 탭: 화면 아래(하단 메뉴 바로 위)에 고정한다. 선택된 탭은 위쪽 굵은 선과 선택 색으로 표시한다. */}
-          <div className="flex-none border-t bg-background pb-[env(safe-area-inset-bottom)]">
-            <div role="tablist" aria-label="편집 도구" className="mx-auto flex max-w-xl">
-              {TABS.map((t) => (
-                <button
-                  key={t.id}
-                  role="tab"
-                  aria-selected={tab === t.id}
-                  onClick={() => setTab(t.id)}
-                  className={`flex h-14 flex-1 flex-col items-center justify-center gap-1 text-xs ${
-                    tab === t.id ? "bg-sel font-bold text-sel-ink shadow-[inset_0_3px_0_var(--foreground)]" : "text-gray-off"
-                  }`}
-                >
-                  <t.Icon className="h-5 w-5" />
-                  {t.label}
-                </button>
-              ))}
-            </div>
-          </div>
+          {/* 글자를 입력하는 동안 키보드 바로 위에 붙는 조절 줄: 글꼴 · 색 · 크기 · 윤곽선. 바꾸면 사진 위 글자에 바로 보인다. */}
+          {editingItem && (
+            <TextControls
+              item={editingItem}
+              boxRef={textControlsRef}
+              onChange={(patch) => updateText(editingItem.id, patch)}
+              onRefocus={refocusText}
+            />
+          )}
         </div>
       )}
     </section>
+  );
+}
+
+// 글자를 입력하는 동안 키보드 바로 위에 붙는 조절 줄. 글꼴·색·크기·윤곽선을 바꾸면 사진 위 글자에 바로 보인다.
+// 줄을 눌러도 입력창의 포커스(키보드)가 빠지지 않도록 기본 동작을 막고, 포커스가 옮겨 가면 되돌린다.
+function TextControls({
+  item: t,
+  boxRef,
+  onChange,
+  onRefocus,
+}: {
+  item: TextItem;
+  boxRef: React.RefObject<HTMLDivElement | null>;
+  onChange: (patch: Partial<TextItem>) => void;
+  onRefocus: () => void;
+}) {
+  const keepFocus = (e: React.MouseEvent) => e.preventDefault();
+  const rainbow = "conic-gradient(red, yellow, lime, aqua, blue, magenta, red)";
+  const swatches = (current: string, key: "color" | "outlineColor", name: string) =>
+    TEXT_COLORS.map((c) => (
+      <button
+        key={c}
+        type="button"
+        onMouseDown={keepFocus}
+        onClick={() => {
+          onChange({ [key]: c });
+          onRefocus();
+        }}
+        aria-label={`${name} ${c}`}
+        aria-pressed={current.toLowerCase() === c}
+        className={`h-8 w-8 flex-none rounded-full border ${current.toLowerCase() === c ? "ring-2 ring-foreground ring-offset-2" : ""}`}
+        style={{ background: c }}
+      />
+    ));
+  const picker = (value: string, key: "color" | "outlineColor", name: string) => (
+    <label className="relative flex h-8 w-8 flex-none cursor-pointer items-center justify-center overflow-hidden rounded-full border" title={`${name} 직접 고르기`} style={{ background: rainbow }}>
+      <input
+        type="color"
+        aria-label={`${name} 직접 고르기`}
+        value={value}
+        onChange={(e) => onChange({ [key]: e.target.value })}
+        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+      />
+    </label>
+  );
+  return (
+    <div
+      ref={boxRef}
+      data-text-controls
+      className="flex-none border-t bg-background px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2"
+      onPointerUp={onRefocus}
+    >
+      <div role="radiogroup" aria-label="글꼴" className="hscroll flex gap-2 pb-2">
+        {FONTS.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            role="radio"
+            aria-checked={t.font === f.id}
+            onMouseDown={keepFocus}
+            onClick={() => {
+              onChange({ font: f.id });
+              onRefocus();
+            }}
+            className={`h-9 flex-none whitespace-nowrap border px-3 text-sm ${t.font === f.id ? "border-foreground bg-foreground text-background" : ""}`}
+            style={{ fontFamily: fontCss(f.id) }}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+      <div className="flex items-center gap-2">
+        <div role="group" aria-label="글자 색" className="flex flex-none items-center gap-2">
+          {swatches(t.color, "color", "글자 색")}
+          {picker(t.color, "color", "글자 색")}
+        </div>
+        <label className="flex min-w-0 flex-1 items-center gap-2 text-xs">
+          <span className="flex-none">크기</span>
+          <input
+            type="range"
+            min={TEXT_SIZE_MIN}
+            max={TEXT_SIZE_MAX}
+            value={t.size}
+            onChange={(e) => onChange({ size: Number(e.target.value) })}
+            aria-label="글자 크기"
+            className="min-w-0 flex-1"
+          />
+        </label>
+        <button
+          type="button"
+          aria-pressed={t.outline}
+          onMouseDown={keepFocus}
+          onClick={() => {
+            onChange({ outline: !t.outline });
+            onRefocus();
+          }}
+          className={`h-9 flex-none border px-3 text-sm font-bold ${t.outline ? "border-foreground bg-foreground text-background" : ""}`}
+        >
+          윤곽선
+        </button>
+      </div>
+      {t.outline && (
+        <div role="group" aria-label="윤곽선 색" className="mt-2 flex items-center gap-2">
+          <span className="flex-none text-xs">윤곽색</span>
+          {swatches(t.outlineColor, "outlineColor", "윤곽선 색")}
+          {picker(t.outlineColor, "outlineColor", "윤곽선 색")}
+        </div>
+      )}
+    </div>
   );
 }
