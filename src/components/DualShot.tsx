@@ -508,6 +508,7 @@ export default function DualShot() {
         scaleY: 100,
         font: "default",
         outline: false,
+        outlineColor: "#000000",
         ...init,
       },
     ]);
@@ -1143,7 +1144,7 @@ export default function DualShot() {
             </button>
             {/* 이 기기가 줄 수 있는 배율만 보인다. 선택한 배율은 미리보기와 찍힌 사진에 똑같이 적용된다. */}
             {zoomChoices(wide).length > 1 && (
-              <div role="group" aria-label="배율" className="absolute inset-x-0 bottom-3 z-20 flex justify-center gap-2">
+              <div role="group" aria-label="배율" className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center gap-2">
                 {zoomChoices(wide).map((z) => {
                   const on = Math.abs(zoom - z) < 0.05;
                   return (
@@ -1153,7 +1154,7 @@ export default function DualShot() {
                       onClick={() => setZoom(z)}
                       aria-pressed={on}
                       aria-label={`${z}배`}
-                      className={`h-11 min-w-11 rounded-full border border-white px-2 text-sm font-bold ${on ? "bg-white text-black" : "bg-black/55 text-white"}`}
+                      className={`pointer-events-auto h-11 min-w-11 rounded-full border border-white px-2 text-sm font-bold ${on ? "bg-white text-black" : "bg-black/55 text-white"}`}
                     >
                       {z}×
                     </button>
@@ -1373,7 +1374,7 @@ export default function DualShot() {
                       ...(t.outline
                         ? {
                             // 윤곽선을 먼저 그리고 글자를 그 위에 얹는다(저장 이미지와 같은 모양).
-                            WebkitTextStroke: `${OUTLINE_WIDTH_EM}em ${outlineColorOf(t.color)}`,
+                            WebkitTextStroke: `${OUTLINE_WIDTH_EM}em ${t.outlineColor}`,
                             paintOrder: "stroke fill",
                             strokeLinejoin: "round",
                           }
@@ -1955,6 +1956,39 @@ export default function DualShot() {
                       {texts.find((t) => t.id === selectedText)!.outline ? "켜짐" : "꺼짐"}
                     </button>
                   </div>
+                  {texts.find((t) => t.id === selectedText)!.outline && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="w-10">윤곽색</span>
+                      {TEXT_COLORS.map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() => updateText(selectedText!, { outlineColor: c })}
+                          aria-label={`윤곽선 색상 ${c}`}
+                          aria-pressed={texts.find((t) => t.id === selectedText)!.outlineColor.toLowerCase() === c}
+                          className={`h-7 w-7 rounded-full border ${
+                            texts.find((t) => t.id === selectedText)!.outlineColor.toLowerCase() === c
+                              ? "ring-2 ring-foreground ring-offset-1"
+                              : ""
+                          }`}
+                          style={{ background: c }}
+                        />
+                      ))}
+                      <label
+                        className="relative flex h-7 cursor-pointer items-center gap-1 rounded-none border px-2 text-xs"
+                        title="윤곽선 색 직접 고르기"
+                      >
+                        <input
+                          type="color"
+                          aria-label="윤곽선 색 직접 고르기"
+                          value={texts.find((t) => t.id === selectedText)!.outlineColor}
+                          onChange={(e) => updateText(selectedText!, { outlineColor: e.target.value })}
+                          className="h-6 w-8 cursor-pointer border border-foreground bg-background p-0.5"
+                        />
+                        직접 선택
+                      </label>
+                    </div>
+                  )}
                   <button
                     onClick={() => removeText(selectedText!)}
                     className="self-end text-zinc-500 underline"

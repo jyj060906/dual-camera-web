@@ -27,6 +27,7 @@ export type TextItem = {
   scaleY: number; // 세로 길이 %
   font: FontId;
   outline: boolean; // 글자 둘레 윤곽선
+  outlineColor: string; // 윤곽선 색
 };
 
 // 윤곽선 두께(글자 크기 대비). 화면(CSS)과 저장 이미지(canvas)가 같은 값을 쓴다.
@@ -35,7 +36,7 @@ export const OUTLINE_MIN_SIZE = 3;
 export const TEXT_SIZE_MIN = 3;
 export const TEXT_SIZE_MAX = 40;
 
-// 윤곽선 색은 글자색과 대비되도록 정한다: 밝은 글자는 검정, 어두운 글자는 흰색.
+// 어떤 색 위에 올릴 글자·기호가 잘 보이도록 검정 또는 흰색을 고른다(밝은 바탕이면 검정).
 export function outlineColorOf(hex: string): string {
   const n = parseInt(hex.slice(1), 16);
   const lum = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
