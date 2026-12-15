@@ -59,3 +59,34 @@ export const UsersIcon = ({ className }: IconProps) => (
     <path d="M17.5 14.2c2.2.2 3.6 1.8 4 4.3" />
   </Svg>
 );
+
+// 필터(겹친 동그라미 세 개)
+export const FilterIcon = ({ className }: IconProps) => (
+  <Svg className={className}>
+    <circle cx="9" cy="10" r="5" />
+    <circle cx="15" cy="10" r="5" />
+    <circle cx="12" cy="15" r="5" />
+  </Svg>
+);
+
+// 프레임(사각형 안의 사각형)
+export const FrameIcon = ({ className }: IconProps) => (
+  <Svg className={className}>
+    <rect x="3" y="3" width="18" height="18" />
+    <rect x="6" y="6" width="7" height="9" />
+  </Svg>
+);
+
+// 크기 조절(대각선 양방향 화살표)
+export const ResizeIcon = ({ className }: IconProps) => (
+  <Svg className={className}>
+    <path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" />
+  </Svg>
+);
+
+// 사진 자르기(자르기 모서리)
+export const CropIcon = ({ className }: IconProps) => (
+  <Svg className={className}>
+    <path d="M7 3v14h14M3 7h14v14" />
+  </Svg>
+);

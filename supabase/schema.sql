@@ -330,23 +330,6 @@ drop trigger if exists posts_default_order on public.posts;
 create trigger posts_default_order before insert on public.posts
   for each row execute function public.posts_default_order();
 
--- 내 게시물 순서를 한 번에 바꾼다. ids의 앞쪽이 먼저 보인다. 내 게시물 전체를 정확히 한 번씩 담아야 한다.
-create or replace function public.reorder_my_posts(ids uuid[]) returns void
-language plpgsql security invoker as $$
-declare mine integer;
-begin
-  select count(*) into mine from public.posts where author = auth.uid();
-  if mine <> coalesce(array_length(ids, 1), 0)
-     or (select count(distinct x) from unnest(ids) x) <> mine
-     or exists (select 1 from unnest(ids) x where x not in (select id from public.posts where author = auth.uid())) then
-    raise exception 'ids must list each of my posts exactly once' using errcode = '22023';
-  end if;
-  update public.posts p set sort_order = o.ord - 1
-    from unnest(ids) with ordinality as o(id, ord)
-    where p.id = o.id and p.author = auth.uid();
-end $$;
-grant execute on function public.reorder_my_posts(uuid[]) to authenticated;
-
 -- 게시물 이미지: 비공개 저장소. 본인 폴더(posts/<내 id>/...)만 올리고 읽을 수 있다(서명된 주소로 보여 준다).
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('posts', 'posts', false, 5242880, array['image/jpeg'])
@@ -456,16 +439,15 @@ create trigger post_comments_guard before update on public.post_comments
   for each row execute function public.post_comments_guard();
 
 -- ───────────────────────── 다른 사람의 공개 게시물 열람 ─────────────────────────
--- 공개 계정의 공개 게시물은 로그인한 누구나 볼 수 있다. 계정이 비공개이거나 게시물이 친구공개·비공개이면 본인만 본다.
+-- 전체 공개(public) 게시물은 로그인한 누구나 볼 수 있다. 친구만(friends)은 아래 규칙대로 친구가, 나만 보기(private)는 본인만 본다.
+-- 계정 공개·비공개(profiles.is_private)는 더 쓰지 않는다. 기존 DB는 migrations/2026-12-09-simplify-visibility.sql을 먼저 실행해야 한다.
 -- (좋아요·댓글 규칙은 "이 게시물을 읽을 수 있는가"를 따라가므로 이 규칙으로 함께 넓어진다.)
 create index if not exists posts_image_path_idx on public.posts (image_path);
 
 drop policy if exists "read public posts of public accounts" on public.posts;
-create policy "read public posts of public accounts" on public.posts for select to authenticated
-  using (
-    visibility = 'public'
-    and exists (select 1 from public.profiles pr where pr.id = author and pr.is_private = false)
-  );
+drop policy if exists "read public posts" on public.posts;
+create policy "read public posts" on public.posts for select to authenticated
+  using (visibility = 'public');
 
 -- 이미지 파일도 같은 기준이다: 게시물을 읽을 수 있으면(위 규칙 또는 본인) 그 이미지를 읽을 수 있다.
 drop policy if exists "read images of readable posts" on storage.objects;

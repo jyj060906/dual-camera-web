@@ -23,8 +23,8 @@ export async function detectWide(stream: MediaStream, facing: Facing): Promise<W
 
   try {
     const zoom = (track.getCapabilities?.() as ZoomCaps | undefined)?.zoom;
-    // 1보다 작은 값을 받으면 광각이 있다. (웹캠의 줌은 100~500 같은 다른 단위라서 여기에 걸리지 않는다.)
-    if (zoom && zoom.min < 1 && zoom.max >= 1) {
+    // 1보다 작은 값(광각)이나 2배 이상을 받으면 카메라 자체의 줌을 쓴다. (웹캠의 줌은 100~500 같은 다른 단위라서 여기에 걸리지 않는다.)
+    if (zoom && zoom.min <= 1 && zoom.max >= 1 && (zoom.min < 1 || zoom.max >= ZOOM_MAX)) {
       return { kind: "zoom", min: Math.max(zoom.min, 0.1), max: Math.min(zoom.max, ZOOM_MAX) };
     }
   } catch {
@@ -61,6 +61,23 @@ export function cameraProblem(e: unknown): CameraProblem {
   return { name, message, denied: name === "NotAllowedError" || name === "SecurityError" };
 }
 
+// 브라우저가 알려 주는 카메라 권한 상태. 이 API를 쓸 수 없는 브라우저에서는 "unknown"이다.
+export async function cameraPermission(): Promise<PermissionState | "unknown"> {
+  try {
+    return (await navigator.permissions.query({ name: "camera" as PermissionName })).state;
+  } catch {
+    return "unknown";
+  }
+}
+
+// 카메라가 켜진 뒤에 저절로 꺼졌을 때(권한을 끔, 다른 앱이 가져감, 기기가 중단함) 화면에 보일 안내를 만든다.
+export async function endedProblem(): Promise<CameraProblem> {
+  if ((await cameraPermission()) === "denied") {
+    return { name: "NotAllowedError", message: "카메라 권한이 꺼졌어요.", denied: true };
+  }
+  return { name: "TrackEnded", message: "카메라 연결이 끊겼어요. 다른 앱이 카메라를 쓰고 있지 않은지 확인해 주세요.", denied: false };
+}
+
 // 카메라를 연다. wideLensId가 있으면 그 초광각 렌즈를, 없으면 방향(facing)에 맞는 기본 렌즈를 연다.
 // 그 방향의 카메라가 없거나 조건이 맞지 않으면 아무 카메라나 열어 본다(권한 거부는 다시 시도하지 않는다).
 export async function openCamera(facing: Facing, wideLensId?: string): Promise<MediaStream> {
@@ -94,7 +111,12 @@ export const digitalZoomOf = (support: WideSupport | null, zoom: number) =>
 export const usesWideLens = (support: WideSupport | null, zoom: number) =>
   support?.kind === "lens" && zoom < 1;
 
-export const zoomChoices = (support: WideSupport): number[] =>
-  support.kind === "zoom"
-    ? [support.min < 1 ? Math.ceil(support.min * 10) / 10 : 1, 1, support.max >= 2 ? 2 : support.max]
-    : [LENS_WIDE_ZOOM, 1, ZOOM_MAX];
+// 화면에 보여 줄 배율 버튼: 0.5×, 1×, 2× 중 이 기기가 실제로 줄 수 있는 것만.
+//  - "zoom": 카메라가 받는 줌 범위 안에 드는 것만(범위 밖이면 숨긴다).
+//  - "lens": 0.5×는 초광각 렌즈, 1×·2×는 기본 렌즈(2×는 가운데를 확대하는 디지털 줌).
+//  - 지원 정보가 없으면(null) 1×뿐이라 버튼을 보여 주지 않는다.
+export const zoomChoices = (support: WideSupport | null): number[] => {
+  if (!support) return [1];
+  const all = [LENS_WIDE_ZOOM, 1, ZOOM_MAX];
+  return support.kind === "zoom" ? all.filter((z) => z >= support.min - 0.001 && z <= support.max + 0.001) : all;
+};

@@ -135,10 +135,10 @@ export default function PostComments({
       <button
         aria-label="댓글 닫기"
         onClick={onClose}
-        className={`absolute inset-0 bg-black/40 transition-opacity duration-200 ${shown ? "opacity-100" : "opacity-0"}`}
+        className={`absolute inset-0 bg-foreground/40 transition-opacity duration-200 ${shown ? "opacity-100" : "opacity-0"}`}
       />
       <div
-        className={`absolute inset-x-0 mx-auto flex max-h-[75dvh] w-full max-w-xl flex-col border-t border-black bg-white transition-transform duration-200 ease-out ${
+        className={`absolute inset-x-0 mx-auto flex max-h-[75dvh] w-full max-w-xl flex-col border-t border-black bg-background transition-transform duration-200 ease-out ${
           shown ? "translate-y-0" : "translate-y-full"
         }`}
         style={{ bottom: inset }}
@@ -151,9 +151,9 @@ export default function PostComments({
         </div>
 
         <ul ref={listRef} className="min-h-[30dvh] flex-1 overflow-y-auto overscroll-contain px-4 py-2 text-sm">
-          {list === null && <li style={{ color: "#555555" }}>불러오는 중...</li>}
+          {list === null && <li style={{ color: "var(--gray-text)" }}>불러오는 중...</li>}
           {list?.length === 0 && (
-            <li className="py-10 text-center" style={{ color: "#555555" }}>
+            <li className="py-10 text-center" style={{ color: "var(--gray-text)" }}>
               첫 댓글을 남겨보세요
             </li>
           )}
@@ -172,8 +172,8 @@ export default function PostComments({
               >
                 <Avatar person={{ nickname: c.authorName, username: null, avatar_url: c.avatar_url }} size={32} />
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-baseline gap-2 text-xs" style={{ color: "#555555" }}>
-                    <span className="truncate font-medium text-black">{c.authorName}</span>
+                  <div className="flex items-baseline gap-2 text-xs" style={{ color: "var(--gray-text)" }}>
+                    <span className="truncate font-medium text-foreground">{c.authorName}</span>
                     <span className="flex-none">
                       {mounted ? timeAgo(c.created_at) : ""}
                       {c.updated_at !== c.created_at && " · 수정됨"}
@@ -204,7 +204,7 @@ export default function PostComments({
                         <button type="button" onClick={() => setEditing(null)} className="h-9 border px-3">
                           취소
                         </button>
-                        <button type="submit" disabled={busy || !editing.text.trim()} className="h-9 bg-black px-3 text-white disabled:bg-[#767676]">
+                        <button type="submit" disabled={busy || !editing.text.trim()} className="h-9 bg-foreground px-3 text-background disabled:bg-gray-off">
                           저장
                         </button>
                       </div>
@@ -223,7 +223,7 @@ export default function PostComments({
                   </button>
                 )}
                 {menuFor === c.id && (
-                  <div className="absolute right-0 top-10 z-10 flex flex-col border border-black bg-white text-sm">
+                  <div className="absolute right-0 top-10 z-10 flex flex-col border border-black bg-background text-sm">
                     <button
                       className="h-11 px-5 text-left"
                       onClick={() => {
@@ -252,13 +252,13 @@ export default function PostComments({
         </ul>
 
         {error && (
-          <p role="alert" className="flex-none px-4 pb-1 text-xs" style={{ color: "#555555" }}>
+          <p role="alert" className="flex-none px-4 pb-1 text-xs" style={{ color: "var(--gray-text)" }}>
             {error}
           </p>
         )}
         <form
           onSubmit={submit}
-          className="flex flex-none items-center gap-3 border-t border-black bg-white px-4 pt-2"
+          className="flex flex-none items-center gap-3 border-t border-black bg-background px-4 pt-2"
           style={{ paddingBottom: inset > 0 ? 8 : "max(8px, env(safe-area-inset-bottom))" }}
         >
           <label className="sr-only" htmlFor={`cmt-${postId}`}>
@@ -274,7 +274,7 @@ export default function PostComments({
             enterKeyHint="send"
             className="h-11 min-w-0 flex-1 border-0 border-b border-black bg-transparent px-0 text-base outline-none"
           />
-          <button type="submit" disabled={busy || !text.trim()} className="h-11 bg-black px-4 text-white disabled:bg-[#767676]">
+          <button type="submit" disabled={busy || !text.trim()} className="h-11 bg-foreground px-4 text-background disabled:bg-gray-off">
             게시
           </button>
         </form>

@@ -46,7 +46,7 @@ export default function MemoryCalendar({ posts, onOpen }: { posts: Post[]; onOpe
           <p className="text-[17px] font-medium">
             {year}.{String(mon + 1).padStart(2, "0")}
           </p>
-          <p className="text-xs" style={{ color: "#555555" }}>
+          <p className="text-xs" style={{ color: "var(--gray-text)" }}>
             {countThisMonth}장
           </p>
         </div>
@@ -55,7 +55,7 @@ export default function MemoryCalendar({ posts, onOpen }: { posts: Post[]; onOpe
         </button>
       </div>
 
-      <div className="mt-2 grid grid-cols-7 gap-[3px] text-center text-xs" style={{ color: "#555555" }}>
+      <div className="mt-2 grid grid-cols-7 gap-[3px] text-center text-xs" style={{ color: "var(--gray-text)" }}>
         {WEEK.map((w) => (
           <span key={w} className="py-1">
             {w}
@@ -69,18 +69,18 @@ export default function MemoryCalendar({ posts, onOpen }: { posts: Post[]; onOpe
           const list = byDay.get(k);
           const cover = list?.[0];
           return (
-            <div key={i} className="relative aspect-[3/4] overflow-hidden bg-[#F2F2F2]" style={k === today ? { outline: "1px solid #000", outlineOffset: -1 } : undefined}>
+            <div key={i} className="relative aspect-[3/4] overflow-hidden bg-soft" style={k === today ? { outline: "1px solid #000", outlineOffset: -1 } : undefined}>
               {cover ? (
                 <button onClick={() => onOpen(cover)} aria-label={`${mon + 1}월 ${d}일 사진 ${list.length}장 보기`} className="block h-full w-full">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={cover.imageUrl} alt="" className="h-full w-full object-cover" />
-                  <span className="absolute left-0.5 top-0.5 bg-white px-1 text-[10px] leading-4">{d}</span>
+                  <span className="absolute left-0.5 top-0.5 bg-background px-1 text-[10px] leading-4">{d}</span>
                   {list.length > 1 && (
-                    <span className="absolute bottom-0.5 right-0.5 bg-black px-1 text-[10px] leading-4 text-white">{list.length}</span>
+                    <span className="absolute bottom-0.5 right-0.5 bg-foreground px-1 text-[10px] leading-4 text-background">{list.length}</span>
                   )}
                 </button>
               ) : (
-                <span className="absolute left-1 top-0.5 text-[10px]" style={{ color: "#767676" }}>
+                <span className="absolute left-1 top-0.5 text-[10px]" style={{ color: "var(--gray-off)" }}>
                   {d}
                 </span>
               )}
@@ -89,7 +89,7 @@ export default function MemoryCalendar({ posts, onOpen }: { posts: Post[]; onOpe
         })}
       </div>
       {posts.length === 0 && (
-        <p className="mt-4 text-center text-sm" style={{ color: "#555555" }}>
+        <p className="mt-4 text-center text-sm" style={{ color: "var(--gray-text)" }}>
           올린 사진이 날짜별로 이곳에 모여요.
         </p>
       )}
