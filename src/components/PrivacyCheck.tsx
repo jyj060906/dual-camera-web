@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { applyMosaic, loadImage, scanPhoto, type Facing, type Region, type Slot } from "@/lib/privacy";
+import { analyzeQuality, brightenTo, issuesOf, type Quality, type QualityIssue } from "@/lib/quality";
 
 export type PrivacyResult = {
   /** 모자이크를 반영한 사진. 가릴 것이 없으면 처음 사진 그대로다. */
@@ -10,17 +11,26 @@ export type PrivacyResult = {
   found: (Region & { decision: "mask" | "keep" })[];
   /** 점검을 하지 못하고 넘어갔는지 */
   skipped: boolean;
+  /** 어둡다고 판단되어 "밝게 하기"를 고른 사진의 편집기 밝기 값(%) */
+  brighten: Partial<Record<Slot, number>>;
+  /** 흔들렸다고 판단되어 "다시 찍기"를 고른 사진 */
+  retake: Slot[];
+  /** 밝기·선명도 점검 결과 기록 */
+  quality: { slot: Slot; brightness: number; sharpness: number; issue: QualityIssue; decision: "fix" | "keep" | "retake" }[];
 };
+
+type QualityItem = { id: string; slot: Slot; issue: QualityIssue; q: Quality };
+const none = (): Pick<PrivacyResult, "brighten" | "retake" | "quality"> => ({ brighten: {}, retake: [], quality: [] });
 
 type Phase =
   | { name: "scanning"; step: string }
-  | { name: "review"; regions: Region[]; size: Record<Slot, { w: number; h: number }> }
+  | { name: "review"; regions: Region[]; items: QualityItem[]; size: Record<Slot, { w: number; h: number }> }
   | { name: "error"; message: string }
   | { name: "applying" };
 
 const SLOT_LABEL: Record<Slot, string> = { big: "첫 번째 사진", small: "두 번째 사진" };
 
-// 꾸미기 전에 사진 속 얼굴·개인정보 글자를 찾고, 가릴지 사용자에게 묻는다.
+// 꾸미기 전에 사진을 점검한다: 얼굴·개인정보 글자는 가릴지, 어둡거나 흔들린 사진은 밝게 할지·다시 찍을지 사용자에게 묻는다.
 export default function PrivacyCheck({
   photos,
   facings,
@@ -31,7 +41,7 @@ export default function PrivacyCheck({
   onDone: (r: PrivacyResult) => void;
 }) {
   const [phase, setPhase] = useState<Phase>({ name: "scanning", step: "준비하는 중" });
-  const [decision, setDecision] = useState<Record<string, "mask" | "keep">>({});
+  const [decision, setDecision] = useState<Record<string, "mask" | "keep" | "fix" | "retake">>({});
 
   useEffect(() => {
     let cancelled = false;
@@ -40,6 +50,7 @@ export default function PrivacyCheck({
         const slots: Slot[] = ["big", "small"];
         const size = {} as Record<Slot, { w: number; h: number }>;
         const regions: Region[] = [];
+        const items: QualityItem[] = [];
         for (const slot of slots) {
           const img = await loadImage(photos[slot]);
           size[slot] = { w: img.naturalWidth, h: img.naturalHeight };
@@ -53,18 +64,30 @@ export default function PrivacyCheck({
               setPhase({ name: "scanning", step: `${SLOT_LABEL[slot]}에서 ${s === "face" ? "얼굴" : "글자"}을 찾는 중` }),
           });
           regions.push(...found);
+          // 밝기와 선명도. 계산이 안 되면 이 점검만 건너뛴다(개인정보 점검은 그대로 한다).
+          if (!cancelled) setPhase({ name: "scanning", step: `${SLOT_LABEL[slot]}의 밝기와 선명도를 확인하는 중` });
+          try {
+            const q = await analyzeQuality(photos[slot]);
+            for (const issue of issuesOf(q)) items.push({ id: `${slot}-${issue}`, slot, issue, q });
+          } catch (e) {
+            console.warn("밝기·선명도 점검 실패", e);
+          }
         }
         if (cancelled) return;
-        // 개인정보일 가능성이 큰 것은 가리기를 미리 골라 두고, 나머지는 사용자가 정한다.
-        setDecision(Object.fromEntries(regions.filter((r) => r.likely).map((r) => [r.id, "mask" as const])));
-        if (regions.length === 0) {
-          onDone({ photos, found: [], skipped: false });
+        // 개인정보일 가능성이 큰 것은 가리기를, 어두운 사진은 밝게 하기를 미리 골라 두고, 나머지는 사용자가 정한다.
+        // 흔들린 사진은 고칠 수 없어서 기본은 그대로 두고, 다시 찍을지는 사용자가 고른다.
+        setDecision({
+          ...Object.fromEntries(regions.filter((r) => r.likely).map((r) => [r.id, "mask" as const])),
+          ...Object.fromEntries(items.map((it) => [it.id, it.issue === "dark" ? ("fix" as const) : ("keep" as const)])),
+        });
+        if (regions.length === 0 && items.length === 0) {
+          onDone({ photos, found: [], skipped: false, ...none() });
           return;
         }
-        setPhase({ name: "review", regions, size });
+        setPhase({ name: "review", regions, items, size });
       } catch (e) {
         if (!cancelled) {
-          console.warn("개인정보 점검 실패", e);
+          console.warn("사진 점검 실패", e);
           setPhase({ name: "error", message: "점검 도구를 불러오지 못했어요. 인터넷 연결을 확인해 주세요." });
         }
       }
@@ -76,21 +99,36 @@ export default function PrivacyCheck({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function finish(regions: Region[]) {
+  async function finish(regions: Region[], items: QualityItem[]) {
+    const retake = items.filter((it) => it.issue === "blur" && decision[it.id] === "retake").map((it) => it.slot);
+    const quality = items.map((it) => ({
+      slot: it.slot,
+      brightness: it.q.brightness,
+      sharpness: it.q.sharpness,
+      issue: it.issue,
+      decision: it.issue === "dark" ? (decision[it.id] === "fix" ? ("fix" as const) : ("keep" as const)) : decision[it.id] === "retake" ? ("retake" as const) : ("keep" as const),
+    }));
+    // 다시 찍기를 골랐으면 다른 처리는 하지 않고 바로 촬영으로 돌아간다.
+    if (retake.length > 0) {
+      onDone({ photos, found: [], skipped: false, brighten: {}, retake, quality });
+      return;
+    }
+    const brighten: Partial<Record<Slot, number>> = {};
+    for (const it of items) if (it.issue === "dark" && decision[it.id] === "fix") brighten[it.slot] = brightenTo(it.q);
     setPhase({ name: "applying" });
     const next = { ...photos };
-    const found = regions.map((r) => ({ ...r, decision: decision[r.id] ?? ("keep" as const) }));
+    const found = regions.map((r) => ({ ...r, decision: decision[r.id] === "mask" ? ("mask" as const) : ("keep" as const) }));
     for (const slot of ["big", "small"] as Slot[]) {
       const boxes = found.filter((r) => r.slot === slot && r.decision === "mask").map((r) => r.box);
       if (boxes.length) next[slot] = await applyMosaic(photos[slot], boxes);
     }
-    onDone({ photos: next, found, skipped: false });
+    onDone({ photos: next, found, skipped: false, brighten, retake: [], quality });
   }
 
   if (phase.name === "scanning" || phase.name === "applying") {
     return (
       <div className="flex flex-col gap-2 py-10 text-center text-sm" role="status">
-        <p className="font-medium">{phase.name === "applying" ? "가리는 중..." : "개인정보를 점검하는 중..."}</p>
+        <p className="font-medium">{phase.name === "applying" ? "적용하는 중..." : "사진을 점검하는 중..."}</p>
         <p style={{ color: "var(--gray-text)" }}>
           {phase.name === "applying" ? "" : phase.step}
           <br />
@@ -106,7 +144,7 @@ export default function PrivacyCheck({
         <p className="text-red-500">{phase.message}</p>
         <p style={{ color: "var(--gray-text)" }}>점검 없이 계속하면 얼굴이나 개인정보가 가려지지 않은 채로 올라갈 수 있어요.</p>
         <button
-          onClick={() => onDone({ photos, found: [], skipped: true })}
+          onClick={() => onDone({ photos, found: [], skipped: true, ...none() })}
           className="h-11 border"
         >
           점검 없이 계속하기
@@ -115,17 +153,20 @@ export default function PrivacyCheck({
     );
   }
 
-  const { regions, size } = phase;
-  const undecided = regions.filter((r) => !decision[r.id]).length;
+  const { regions, items, size } = phase;
+  // 다시 찍기를 고른 사진이 있으면 그 사진을 새로 찍을 것이므로 다른 곳은 정하지 않아도 된다.
+  const retaking = items.some((it) => decision[it.id] === "retake");
+  const undecided = retaking ? 0 : regions.filter((r) => !decision[r.id]).length;
 
   return (
-    <div className="flex flex-col gap-4" aria-label="개인정보 점검 결과">
+    <div className="flex flex-col gap-4" aria-label="사진 점검 결과">
       <p className="text-sm" style={{ color: "var(--gray-text)" }}>
-        가릴 만한 곳을 찾았어요. 하나씩 가릴지 정해 주세요.
+        확인할 곳을 찾았어요. 하나씩 정해 주세요.
       </p>
       {(["big", "small"] as Slot[]).map((slot) => {
         const list = regions.filter((r) => r.slot === slot);
-        if (list.length === 0) return null;
+        const quality = items.filter((it) => it.slot === slot);
+        if (list.length === 0 && quality.length === 0) return null;
         const { w, h } = size[slot];
         return (
           <section key={slot} className="flex flex-col gap-2">
@@ -171,16 +212,42 @@ export default function PrivacyCheck({
                   </span>
                 </li>
               ))}
+              {quality.map((it) => {
+                const pair: readonly ["fix" | "retake", string] = it.issue === "dark" ? ["fix", "밝게 하기"] : ["retake", "다시 찍기"];
+                return (
+                  <li key={it.id} className="flex items-center justify-between gap-2">
+                    <span>
+                      {it.issue === "dark" ? "사진이 어두워요" : "사진이 흔들렸거나 흐릿해요"}
+                      <span className="block text-xs" style={{ color: "var(--gray-text)" }}>
+                        {it.issue === "dark" ? `평균 밝기 ${Math.round(it.q.brightness)} / 255` : `선명도 ${Math.round(it.q.sharpness)}`}
+                      </span>
+                    </span>
+                    <span className="flex gap-1" role="radiogroup" aria-label={`${SLOT_LABEL[slot]} ${it.issue === "dark" ? "어두움" : "흔들림"}`}>
+                      {[pair, ["keep", "그대로"] as const].map(([d, label]) => (
+                        <button
+                          key={d}
+                          role="radio"
+                          aria-checked={decision[it.id] === d}
+                          onClick={() => setDecision((m) => ({ ...m, [it.id]: d }))}
+                          className={`h-9 border px-3 ${decision[it.id] === d ? "border-foreground bg-foreground text-background" : ""}`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           </section>
         );
       })}
       <button
-        onClick={() => finish(regions)}
+        onClick={() => finish(regions, items)}
         disabled={undecided > 0}
         className="h-12 bg-foreground font-medium text-background disabled:opacity-50"
       >
-        {undecided > 0 ? `${undecided}곳을 정해 주세요` : "꾸미기"}
+        {undecided > 0 ? `${undecided}곳을 정해 주세요` : retaking ? "다시 찍기" : "꾸미기"}
       </button>
     </div>
   );
