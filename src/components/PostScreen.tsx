@@ -14,6 +14,7 @@ import Logo from "./Logo";
 // 사진은 편집 화면에서 만든 이미지 그대로 올린다(미리보기 = 올라가는 이미지).
 // 메모 입력창을 눌러 키보드가 올라와도 사진 크기는 그대로이고, 사진이 위로 올라가 메모·POST가 키보드 위에 보인다.
 const LOGO_H = 67 + 8; // 로고 높이 + 위 여백
+const LOGO_GAP = 16; // 로고 아래와 사진 사이에 더 띄우는 간격(사진 크기는 그대로)
 const GAP = 12;
 
 export default function PostScreen({ blob, onBack }: { blob: Blob; onBack: () => void }) {
@@ -122,7 +123,7 @@ export default function PostScreen({ blob, onBack }: { blob: Blob; onBack: () =>
       </button>
 
       <div style={{ transform: shift ? `translateY(${shift}px)` : undefined, transition: "transform 150ms ease-out" }}>
-        <div className="flex justify-center pt-2" style={{ height: LOGO_H }}>
+        <div className="flex justify-center pt-2" style={{ height: LOGO_H + LOGO_GAP }}>
           <Logo />
         </div>
         <div
