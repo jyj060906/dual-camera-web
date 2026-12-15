@@ -163,7 +163,11 @@ ok("남의 폴더 경로로는 올릴 수 없음", !!(await post(alice, "public"
 ok("남의 이름으로 올릴 수 없음", !!(await as(alice, "insert into posts (author, image_path, visibility) values ($1,$2,'public')", [bob, `${bob}/x.jpg`])).error);
 ok("본문 500자 초과 거부", !!(await post(alice, "public", "가".repeat(501))).error);
 ok("로그인하지 않은 사람은 게시물을 읽을 수 없음", (await as(null, "select * from posts")).rows.length === 0);
+ok("순서 바꾸기", (await as(alice, "select reorder_my_posts($1::uuid[])", [[p1, p3, p2]])).error === undefined && (await as(alice, "select id from posts order by sort_order, created_at desc")).rows.map((x) => x.id).join() === [p1, p3, p2].join());
+ok("일부만 담으면 거부", !!(await as(alice, "select reorder_my_posts($1::uuid[])", [[p1, p2]])).error);
+ok("중복이 있으면 거부", !!(await as(alice, "select reorder_my_posts($1::uuid[])", [[p1, p1, p2]])).error);
 const bp = (await post(bob, "public")).rows[0].id;
+ok("남의 게시물 id를 섞으면 거부", !!(await as(alice, "select reorder_my_posts($1::uuid[])", [[p1, p3, bp]])).error);
 ok("남의 게시물 순서는 건드릴 수 없음", (await as(alice, "update posts set sort_order=99 where id=$1", [bp])).count === 0);
 ok("순서 외 항목(본문)은 수정 불가", (await as(alice, "update posts set caption='x' where id=$1", [p1])).error !== undefined);
 ok("공개 범위도 수정 불가", (await as(alice, "update posts set visibility='public' where id=$1", [p2])).error !== undefined);
@@ -179,10 +183,12 @@ ok("다른 사용자는 공개 계정의 공개 게시물(p1)을 볼 수 있음"
 ok("다른 사용자는 친구공개·비공개 게시물은 볼 수 없음", !(await names(bob)).includes(p2) && !(await names(bob)).includes(p3));
 ok("로그인하지 않으면 공개 게시물도 볼 수 없음(비로그인 열람은 미정)", (await as(null, "select * from posts")).rows.length === 0);
 await as(alice, "update profiles set is_private=true where id=$1", [alice]);
-ok("전체 공개 글은 옛 계정 비공개 값과 상관없이 누구에게나 보임(계정 공개 설정은 더 쓰지 않음)", (await names(bob)).includes(p1));
-ok("옛 계정 비공개 값이 남아 있어도 본인은 자기 게시물을 모두 봄", (await as(alice, "select id from posts where author=$1", [alice])).rows.length === 3);
+ok("계정이 비공개이면 공개 게시물도 남에게 안 보임", !(await names(bob)).includes(p1));
+ok("비공개 계정이어도 본인은 자기 게시물을 모두 봄", (await as(alice, "select id from posts where author=$1", [alice])).rows.length === 3);
 await as(alice, "update profiles set is_private=false where id=$1", [alice]);
+ok("다시 공개 계정이 되면 공개 게시물이 보임", (await names(bob)).includes(p1));
 ok("남의 공개 게시물이라도 순서·내용은 못 바꿈", (await as(bob, "update posts set sort_order=77 where id=$1", [p1])).count === 0);
+ok("남의 공개 게시물 순서 변경 함수에 섞어도 거부", !!(await as(alice, "select reorder_my_posts($1::uuid[])", [[p1, p2, p3, bp]])).error);
 ok("공개 게시물의 이미지 파일을 다른 사용자가 읽을 수 있음", await (async () => {
   const path = `${alice}/pub.jpg`;
   await admin.query("insert into storage.objects (bucket_id, name) values ('posts', $1)", [path]);
@@ -217,9 +223,8 @@ ok("친구의 이미지 파일: 친구공개 게시물의 이미지를 친구가
     && (await as(carol, "select * from storage.objects where bucket_id='posts' and name=$1", [path])).rows.length === 0;
 })());
 await as(alice, "update profiles set is_private=true where id=$1", [alice]);
-ok("친구만 글은 친구가 봄", (await names(bob)).includes(p2));
-ok("전체 공개 글은 친구에게도 보임", (await names(bob)).includes(p1));
-ok("나만 보기 글은 친구에게도 안 보임", !(await names(bob)).includes(p3));
+ok("비공개 계정이어도 친구공개로 올린 글은 친구가 봄", (await names(bob)).includes(p2));
+ok("비공개 계정의 '공개' 글은 친구에게도 아직 안 열림(우선순위 미정)", !(await names(bob)).includes(p1));
 await as(alice, "update profiles set is_private=false where id=$1", [alice]);
 await as(alice, "delete from friendships where requester=$1 and addressee=$2", [bob, alice]);
 ok("친구를 끊으면 다시 안 보임", !(await names(bob)).includes(p2));

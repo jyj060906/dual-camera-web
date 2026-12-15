@@ -12,6 +12,36 @@ export const FRAMES: { id: Frame; label: string; aspect: number }[] = [
   { id: "polaroid", label: "폴라로이드", aspect: 4 / 5 },
 ];
 
+// 이미지 전체의 구성. "overlay"는 큰 사진 위에 작은 사진을 얹는 기존 방식이고,
+// 나머지는 feed-app 시안의 프레임으로 두 사진을 빈칸 없이 모두 배치한다.
+// (작은 사진 모양인 Frame과는 별개다.) 배치는 composition.ts에서 계산해 미리보기와 저장 이미지가 함께 쓴다.
+export type Composition = "overlay" | "grid" | "num" | "type" | "stamp";
+
+export const COMPOSITIONS: { id: Composition; label: string }[] = [
+  { id: "overlay", label: "겹치기" },
+  { id: "grid", label: "그리드" },
+  { id: "num", label: "번호" },
+  { id: "type", label: "큰 글씨" },
+  { id: "stamp", label: "©" },
+];
+
+// 텍스트 스탬프: 누르면 텍스트로 추가된다.
+export const STAMPS: { id: string; label: string; text: () => string }[] = [
+  { id: "copyright", label: "© 2026", text: () => `© ${new Date().getFullYear()}` },
+  { id: "number", label: "(01)", text: () => "(01)" },
+  { id: "frontback", label: "front / back", text: () => "front / back" },
+  { id: "star", label: "★", text: () => "★" },
+  {
+    id: "date",
+    label: "날짜",
+    text: () => {
+      const d = new Date();
+      const p = (n: number) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())}`;
+    },
+  },
+];
+
 export const STAR_CLIP =
   "polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%)";
 
@@ -26,35 +56,29 @@ export type TextItem = {
   scaleX: number; // 가로 폭 %
   scaleY: number; // 세로 길이 %
   font: FontId;
-  outline: boolean; // 글자 둘레 윤곽선
-  outlineColor: string; // 윤곽선 색
+  shadowColor: string;
+  shadowAlpha: number; // 그림자 진하기 0~100 (0이면 그림자 없음)
+  shadowBlur: number; // 그림자 흐림 px
+  shadowOffset: number; // 그림자 아래쪽 거리 px
 };
 
-// 윤곽선 두께(글자 크기 대비). 화면(CSS)과 저장 이미지(canvas)가 같은 값을 쓴다.
-export const OUTLINE_WIDTH_EM = 0.16;
-export const OUTLINE_MIN_SIZE = 3;
-export const TEXT_SIZE_MIN = 3;
-export const TEXT_SIZE_MAX = 40;
-// 글자 가로·세로 늘이기(%) 범위. 손잡이로 끌어 바꾼다.
-export const TEXT_SCALE_MIN = 20;
-export const TEXT_SCALE_MAX = 600;
-
-// 어떤 색 위에 올릴 글자·기호가 잘 보이도록 검정 또는 흰색을 고른다(밝은 바탕이면 검정).
-export function outlineColorOf(hex: string): string {
+export function hexToRgba(hex: string, alpha: number): string {
   const n = parseInt(hex.slice(1), 16);
-  const lum = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
-  return lum > 0.55 ? "#000000" : "#ffffff";
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
 
-// 작은 사진 프레임의 테두리(띠). 모든 프레임에서 켜고 끌 수 있다.
+export const textShadowCss = (t: TextItem) =>
+  t.shadowAlpha > 0
+    ? `0 ${t.shadowOffset}px ${t.shadowBlur}px ${hexToRgba(t.shadowColor, t.shadowAlpha / 100)}`
+    : "none";
+
+// 띠지(흰 테두리): 작은 사진 가장자리를 둘러싸는 띠. 모든 프레임에서 켜고 끌 수 있다.
 export type Border = {
   on: boolean;
   thickness: number; // 사진 틀 너비 대비 %
   color: string;
 };
 
-export const BORDER_THICKNESS_MIN = 1;
-export const BORDER_THICKNESS_MAX = 12;
 export const DEFAULT_BORDER: Border = { on: false, thickness: 3, color: "#ffffff" };
 
 // 사진 한 장의 변형. 사진 틀(큰 사진은 화면 전체, 작은 사진은 프레임 안) 안에서 사진 자체를 움직인다.

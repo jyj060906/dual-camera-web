@@ -2,33 +2,11 @@ import { getSupabase } from "./supabase";
 
 export type Visibility = "public" | "friends" | "private";
 export const VISIBILITY_LABEL: Record<Visibility, string> = {
-  public: "전체 공개",
-  friends: "친구만",
-  private: "나만 보기",
+  public: "공개",
+  friends: "친구공개",
+  private: "비공개",
 };
-export const VISIBILITY_HINT: Record<Visibility, string> = {
-  public: "앱을 쓰는 누구나 볼 수 있어요",
-  friends: "나와 친구만 볼 수 있어요",
-  private: "내 프로필에서 나만 볼 수 있어요",
-};
-// 새 게시물의 기본 공개 범위
-export const DEFAULT_VISIBILITY: Visibility = "friends";
-// 한 줄 메모는 공백을 포함해 20자까지. 완성된 한글 한 글자, 눈에 보이는 이모지 하나를 각각 1자로 센다.
-// (DB는 500자까지 허용하므로, 이 제한은 화면과 게시 함수에서 지킨다.)
-export const CAPTION_MAX = 20;
-
-const segmenter = typeof Intl !== "undefined" && "Segmenter" in Intl ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
-function graphemes(text: string): string[] {
-  const t = text.normalize("NFC"); // 풀어 쓴 자모(ㅎ+ㅏ+ㄴ)도 한 글자로 합친다
-  return segmenter ? Array.from(segmenter.segment(t), (x) => x.segment) : Array.from(t);
-}
-export const captionLength = (text: string) => graphemes(text).length;
-// 줄바꿈은 공백으로 바꾸고, 20자를 넘는 뒷부분을 자른다.
-export function clampCaption(text: string): string {
-  const one = text.replace(/[\r\n]+/g, " ");
-  const g = graphemes(one);
-  return g.length <= CAPTION_MAX ? one : g.slice(0, CAPTION_MAX).join("");
-}
+export const CAPTION_MAX = 500;
 
 export type Post = {
   id: string;
@@ -100,15 +78,18 @@ export async function listPostsBy(authorId: string): Promise<Post[]> {
   return toPosts(rows as Row[]);
 }
 
-// 홈 피드: 내가 볼 수 있는 게시물을 최신순으로 가져온다. 게시물을 올리지 않아도 볼 수 있다.
-// 누구 글이 보이는지는 DB 규칙이 정한다: 내 글, 친구의 글(전체 공개·친구만), 친구가 아닌 사람의 전체 공개 글.
-// "나만 보기" 글은 내 프로필에서만 보이므로 홈에서는 뺀다.
-export async function listHomeFeed(limit = 60): Promise<Post[]> {
+// 친구 피드: 내 글과, 서로 수락한 친구들의 글을 최신순으로 가져온다. 게시물을 올리지 않아도 볼 수 있다.
+// 어떤 글이 보이는지는 DB 규칙이 정한다(친구공개·공개 계정의 공개 글. 비공개는 본인만).
+export async function listFriendFeed(myId: string, limit = 60): Promise<Post[]> {
+  const sb = getSupabase();
+  const friends = must(await sb.from("friendships").select("requester, addressee").eq("status", "accepted"));
+  const ids = new Set<string>([myId]);
+  for (const f of friends) ids.add(f.requester === myId ? f.addressee : f.requester);
   const rows = must(
-    await getSupabase()
+    await sb
       .from("posts")
       .select("id, caption, visibility, created_at, image_path, author, profile:profiles!posts_author_fkey(username, nickname, avatar_url)")
-      .neq("visibility", "private")
+      .in("author", [...ids])
       .order("created_at", { ascending: false })
       .limit(limit),
   );
@@ -127,7 +108,7 @@ export async function createPost(
   if (up.error) throw new Error(up.error.message);
   const ins = await sb
     .from("posts")
-    .insert({ author: userId, image_path: path, caption: clampCaption(caption).trim(), visibility });
+    .insert({ author: userId, image_path: path, caption: caption.trim(), visibility });
   if (ins.error) {
     // 게시물 행이 없으면 이미지는 쓸 곳이 없어서 정리해 둔다(실패해도 무시).
     await sb.storage.from("posts").remove([path]).catch(() => undefined);
@@ -152,4 +133,9 @@ export async function deletePost(post: Pick<Post, "id" | "imagePath">): Promise<
   const rm = await sb.storage.from("posts").remove([post.imagePath]).catch((e) => ({ data: null, error: e }));
   // 정책이 없으면 오류 없이 0개가 지워진다.
   if (rm.error || !rm.data?.length) console.error("[deletePost] 이미지 파일이 지워지지 않았어요. 버킷 DELETE 정책을 확인하세요:", rm.error);
+}
+
+export async function saveOrder(ids: string[]): Promise<void> {
+  const res = await getSupabase().rpc("reorder_my_posts", { ids });
+  if (res.error) throw new Error(res.error.message);
 }

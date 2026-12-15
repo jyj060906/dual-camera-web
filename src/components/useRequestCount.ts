@@ -29,6 +29,7 @@ export function useRequestCount(userId: string | null): number {
       channel = sb
         .channel(`requests-${userId}`)
         .on("postgres_changes", { event: "*", schema: "public", table: "friendships" }, refresh)
+        .on("postgres_changes", { event: "*", schema: "public", table: "follows" }, refresh)
         .subscribe();
     } catch {
       channel = null;
