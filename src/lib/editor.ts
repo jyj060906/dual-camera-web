@@ -12,23 +12,6 @@ export const FRAMES: { id: Frame; label: string; aspect: number }[] = [
   { id: "polaroid", label: "폴라로이드", aspect: 4 / 5 },
 ];
 
-// 텍스트 스탬프: 누르면 텍스트로 추가된다.
-export const STAMPS: { id: string; label: string; text: () => string }[] = [
-  { id: "copyright", label: "© 2026", text: () => `© ${new Date().getFullYear()}` },
-  { id: "number", label: "(01)", text: () => "(01)" },
-  { id: "frontback", label: "front / back", text: () => "front / back" },
-  { id: "star", label: "★", text: () => "★" },
-  {
-    id: "date",
-    label: "날짜",
-    text: () => {
-      const d = new Date();
-      const p = (n: number) => String(n).padStart(2, "0");
-      return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())}`;
-    },
-  },
-];
-
 export const STAR_CLIP =
   "polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%)";
 
@@ -43,29 +26,31 @@ export type TextItem = {
   scaleX: number; // 가로 폭 %
   scaleY: number; // 세로 길이 %
   font: FontId;
-  shadowColor: string;
-  shadowAlpha: number; // 그림자 진하기 0~100 (0이면 그림자 없음)
-  shadowBlur: number; // 그림자 흐림 px
-  shadowOffset: number; // 그림자 아래쪽 거리 px
+  outline: boolean; // 글자 둘레 윤곽선
 };
 
-export function hexToRgba(hex: string, alpha: number): string {
+// 윤곽선 두께(글자 크기 대비). 화면(CSS)과 저장 이미지(canvas)가 같은 값을 쓴다.
+export const OUTLINE_WIDTH_EM = 0.16;
+export const OUTLINE_MIN_SIZE = 3;
+export const TEXT_SIZE_MIN = 3;
+export const TEXT_SIZE_MAX = 40;
+
+// 윤곽선 색은 글자색과 대비되도록 정한다: 밝은 글자는 검정, 어두운 글자는 흰색.
+export function outlineColorOf(hex: string): string {
   const n = parseInt(hex.slice(1), 16);
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+  const lum = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return lum > 0.55 ? "#000000" : "#ffffff";
 }
 
-export const textShadowCss = (t: TextItem) =>
-  t.shadowAlpha > 0
-    ? `0 ${t.shadowOffset}px ${t.shadowBlur}px ${hexToRgba(t.shadowColor, t.shadowAlpha / 100)}`
-    : "none";
-
-// 띠지(흰 테두리): 작은 사진 가장자리를 둘러싸는 띠. 모든 프레임에서 켜고 끌 수 있다.
+// 작은 사진 프레임의 테두리(띠). 모든 프레임에서 켜고 끌 수 있다.
 export type Border = {
   on: boolean;
   thickness: number; // 사진 틀 너비 대비 %
   color: string;
 };
 
+export const BORDER_THICKNESS_MIN = 1;
+export const BORDER_THICKNESS_MAX = 12;
 export const DEFAULT_BORDER: Border = { on: false, thickness: 3, color: "#ffffff" };
 
 // 사진 한 장의 변형. 사진 틀(큰 사진은 화면 전체, 작은 사진은 프레임 안) 안에서 사진 자체를 움직인다.
