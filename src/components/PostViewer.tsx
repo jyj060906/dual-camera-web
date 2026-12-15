@@ -207,7 +207,9 @@ export default function PostViewer({
                 src={p.imageUrl}
                 alt={p.caption || "듀얼샷"}
                 loading={inline ? (i < 2 ? "eager" : "lazy") : Math.abs(posts.findIndex((x) => x.id === startId) - i) <= 2 ? "eager" : "lazy"}
-                className={`${inline ? "aspect-[4/3]" : "aspect-[3/4]"} w-full bg-soft object-cover`}
+                // 홈 피드는 사진 전체를 자르거나 늘리지 않고 폭에 맞춰 보여 준다(높이는 사진 비율을 따른다).
+                // 팝업 뷰어는 3:4 칸에 맞춘다.
+                className={inline ? "block h-auto w-full bg-soft" : "aspect-[3/4] w-full bg-soft object-cover"}
               />
               {!inline && (
                 <div className="flex h-[55px] items-center justify-between px-4">

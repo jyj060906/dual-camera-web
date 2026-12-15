@@ -4,7 +4,8 @@ import {
   FONT_FALLBACK_VAR,
   FONTS,
   filterOf,
-  hexToRgba,
+  OUTLINE_WIDTH_EM,
+  outlineColorOf,
   type Border,
   type Adjust,
   type FilterId,
@@ -364,16 +365,20 @@ export async function renderDualShot(input: ExportInput): Promise<HTMLCanvasElem
     ctx.fillStyle = t.color;
     ctx.textBaseline = "middle";
     ctx.textAlign = "left";
-    if (t.shadowAlpha > 0) {
-      ctx.shadowColor = hexToRgba(t.shadowColor, t.shadowAlpha / 100);
-      ctx.shadowBlur = t.shadowBlur * k;
-      ctx.shadowOffsetY = t.shadowOffset * k;
-    }
     ctx.translate((t.x / 100) * W, (t.y / 100) * H);
     ctx.scale(t.scaleX / 100, t.scaleY / 100);
     // 줄 높이는 화면과 같은 1.25배. 각 줄은 줄 높이의 가운데에 맞춘다.
+    if (t.outline) {
+      // 화면(paint-order: stroke fill)과 같게, 윤곽선을 먼저 그리고 글자를 그 위에 얹는다.
+      ctx.strokeStyle = outlineColorOf(t.color);
+      ctx.lineWidth = OUTLINE_WIDTH_EM * px;
+      ctx.lineJoin = "round";
+      ctx.miterLimit = 2;
+    }
     t.text.split("\n").forEach((line, i) => {
-      ctx.fillText(line, 0, px * 0.625 + i * px * 1.25);
+      const y = px * 0.625 + i * px * 1.25;
+      if (t.outline) ctx.strokeText(line, 0, y);
+      ctx.fillText(line, 0, y);
     });
     ctx.restore();
   }

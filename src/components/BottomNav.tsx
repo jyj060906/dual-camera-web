@@ -10,13 +10,11 @@ const HIDDEN = ["/login", "/auth"];
 
 const iconProps = { width: 24, height: 24, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "aria-hidden": true } as const;
 
-function FeedIcon({ on }: { on: boolean }) {
+function HomeIcon({ on }: { on: boolean }) {
   return (
-    <svg {...iconProps} strokeWidth={on ? 2.4 : 2}>
-      <rect x="4" y="4" width="7" height="7" />
-      <rect x="13" y="4" width="7" height="7" />
-      <rect x="4" y="13" width="7" height="7" />
-      <rect x="13" y="13" width="7" height="7" />
+    <svg {...iconProps} strokeWidth={on ? 2.4 : 2} strokeLinejoin="round">
+      <path d="M4 11 12 4l8 7v9H4z" />
+      <path d="M10 20v-6h4v6" />
     </svg>
   );
 }
@@ -46,7 +44,7 @@ export default function BottomNav() {
   const newComment = useNewComments(user?.id ?? null, pathname === "/me");
   if (HIDDEN.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return null;
 
-  const isFeed = pathname === "/";
+  const isHome = pathname === "/";
   const isShoot = pathname === "/shoot";
   const isMe = ["/me", "/profile", "/friends"].some((p) => pathname === p || pathname.startsWith(`${p}/`));
   // 시안의 하단 탭: 아이콘 + 이름, 같은 너비 3칸. 선택된 칸은 굵은 글자, 선택 색 바탕, 위쪽 굵은 선.
@@ -65,9 +63,9 @@ export default function BottomNav() {
         className="fixed inset-x-0 bottom-0 z-20 border-t bg-background pb-[env(safe-area-inset-bottom)]"
       >
         <div className="mx-auto flex max-w-xl items-stretch">
-          <Link href="/" className={item(isFeed)} aria-current={isFeed ? "page" : undefined}>
-            <FeedIcon on={isFeed} />
-            피드
+          <Link href="/" className={item(isHome)} aria-current={isHome ? "page" : undefined}>
+            <HomeIcon on={isHome} />
+            홈
           </Link>
           <Link href="/shoot" className={item(isShoot)} aria-current={isShoot ? "page" : undefined}>
             <ShootIcon on={isShoot} />
