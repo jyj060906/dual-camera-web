@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useAuth } from "@/lib/auth";
 import { errorMessage } from "@/lib/errors";
-import { EXPORT_HEIGHT, EXPORT_WIDTH } from "@/lib/exportImage";
+import { EXPORT_HEIGHT, EXPORT_WIDTH, saveToDevice, timestampName } from "@/lib/exportImage";
 import { CAPTION_MAX, DEFAULT_VISIBILITY, captionLength, clampCaption, VISIBILITY_LABEL, createPost, type Visibility } from "@/lib/posts";
 import { lockPageScroll, readVisualViewport, subscribeVisualViewport } from "@/lib/visualViewport";
 import Logo from "./Logo";
@@ -61,17 +61,44 @@ export default function PostScreen({ blob, onBack }: { blob: Blob; onBack: () =>
     setShift((p) => (Math.abs(p - next) < 0.5 ? p : next));
   });
 
+  // 게시가 끝났는지. 끝난 뒤에는 POST가 없어지고, 사진 저장만 다시 할 수 있다(같은 글을 두 번 올리지 않는다).
+  const [posted, setPosted] = useState(false);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "failed" | "cancelled">("idle");
+  const fileName = useRef(`${timestampName()}.jpg`);
+
+  const goHome = () => router.push("/"); // 올린 뒤에는 홈으로: 편집한 사진과 메모가 바로 보인다.
+
+  // 게시한 것과 같은 이미지(blob)를 기기에 저장한다. 게시 직후 한 번 자동으로, 실패하거나 한 번 더 눌러야 하면 버튼으로.
+  async function savePhoto(auto: boolean) {
+    setSaveState("saving");
+    try {
+      const r = await saveToDevice(blob, fileName.current);
+      if (r === "cancelled") {
+        setSaveState("cancelled");
+        return;
+      }
+      setSaveState("idle");
+      if (auto) goHome();
+      else setTimeout(goHome, 600);
+    } catch {
+      setSaveState("failed");
+    }
+  }
+
   async function post() {
-    if (!user || busy) return;
+    if (!user || busy || posted) return;
     setBusy(true);
     setError(null);
     try {
       await createPost(user.id, blob, caption, visibility);
-      router.push("/"); // 올린 뒤에는 홈으로: 편집한 사진과 메모가 바로 보인다.
     } catch (e) {
       setError(errorMessage(e));
       setBusy(false);
+      return;
     }
+    setPosted(true);
+    setBusy(false);
+    await savePhoto(true);
   }
 
   // 조합 중인 글자가 21번째로 잠깐 보여도 표시는 20을 넘지 않는다.
@@ -87,7 +114,7 @@ export default function PostScreen({ blob, onBack }: { blob: Blob; onBack: () =>
       <button
         type="button"
         onClick={onBack}
-        disabled={busy}
+        disabled={busy || posted}
         aria-label="편집으로 돌아가기"
         className="absolute left-2 top-2 z-30 flex h-11 w-11 items-center justify-center text-2xl font-bold disabled:opacity-50"
       >
@@ -125,6 +152,7 @@ export default function PostScreen({ blob, onBack }: { blob: Blob; onBack: () =>
         setCaption(composing ? v.replace(/[\r\n]+/g, " ") : clampCaption(v));
       }}
       onCompositionEnd={(e) => setCaption(clampCaption(e.currentTarget.value))}
+      readOnly={posted}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       onKeyDown={(e) => {
@@ -154,7 +182,27 @@ export default function PostScreen({ blob, onBack }: { blob: Blob; onBack: () =>
           ref={bottomRef}
           className="pointer-events-auto mx-auto flex w-full max-w-md flex-col items-center gap-3 bg-background px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2"
         >
-          {canPost ? (
+          {posted ? (
+            <div className="flex w-full flex-col items-center gap-2" role="status">
+              <p className="text-sm font-bold">
+                {saveState === "saving"
+                  ? "사진을 저장하는 중…"
+                  : saveState === "idle"
+                    ? "게시했어요. 사진을 저장했어요."
+                    : saveState === "cancelled"
+                      ? "게시했어요. 사진은 아직 저장하지 않았어요."
+                      : "게시했어요. 사진을 기기에 저장하지 못했어요."}
+              </p>
+              {(saveState === "failed" || saveState === "cancelled") && (
+                <button type="button" onClick={() => void savePhoto(false)} className="h-12 w-44 bg-foreground text-base font-extrabold text-background">
+                  Save Photo
+                </button>
+              )}
+              <button type="button" onClick={goHome} disabled={saveState === "saving"} className="h-10 text-sm underline disabled:opacity-50">
+                홈으로
+              </button>
+            </div>
+          ) : canPost ? (
             <button
               type="button"
               onClick={post}
@@ -174,7 +222,7 @@ export default function PostScreen({ blob, onBack }: { blob: Blob; onBack: () =>
               )}
             </p>
           )}
-          <div role="radiogroup" aria-label="공개 범위" className="flex gap-1 text-xs">
+          {!posted && (<div role="radiogroup" aria-label="공개 범위" className="flex gap-1 text-xs">
             {(Object.keys(VISIBILITY_LABEL) as Visibility[]).map((v) => (
               <button
                 key={v}
@@ -187,7 +235,7 @@ export default function PostScreen({ blob, onBack }: { blob: Blob; onBack: () =>
                 {VISIBILITY_LABEL[v]}
               </button>
             ))}
-          </div>
+          </div>)}
           {error && (
             <p role="alert" className="text-sm text-red-500">
               {error}

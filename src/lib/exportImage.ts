@@ -425,6 +425,29 @@ export async function saveFile(blob: Blob, filename: string): Promise<void> {
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
+// 게시 뒤에 사진을 기기에 저장한다. 결과: shared(공유 시트로 저장 — 사진첩에 넣을 수 있음), downloaded(브라우저 다운로드),
+// cancelled(공유 시트를 닫음 — 저장되지 않았으니 다시 눌러야 함). 실패하면 예외를 던진다.
+// 공유 시트는 손가락으로 누른 직후에만 열 수 있고(브라우저 규칙), 터치 기기에서만 쓴다. 데스크톱은 다운로드 방식을 쓴다.
+export type SaveResult = "shared" | "downloaded" | "cancelled";
+export async function saveToDevice(blob: Blob, filename: string): Promise<SaveResult> {
+  const file = new File([blob], filename, { type: blob.type });
+  const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+  const activated = navigator.userActivation ? navigator.userActivation.isActive : true;
+  if (touch && activated && navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      return "shared";
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return "cancelled";
+      // 터치 직후가 아니라서 막힌 경우 등은 아래 다운로드로 대신한다.
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  downloadUrl(url, filename);
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  return "downloaded";
+}
+
 export function timestampName(): string {
   const d = new Date();
   const p = (n: number) => String(n).padStart(2, "0");
