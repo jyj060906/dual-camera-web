@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { errorMessage } from "@/lib/errors";
 import { listHomeFeed, type Post } from "@/lib/posts";
@@ -17,6 +17,8 @@ function Inner() {
   const userId = user?.id ?? null;
   const [posts, setPosts] = useState<Post[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState<Post | null>(null);
+  const closeViewer = useCallback(() => setOpen(null), []);
 
   useEffect(() => {
     if (!userId) return;
@@ -63,7 +65,40 @@ function Inner() {
           </Link>
         </p>
       )}
-      <PostViewer posts={posts} inline onDeleted={(id) => setPosts((cur) => cur && cur.filter((x) => x.id !== id))} />
+      {/* 사진 격자: 3열. 사진은 원래 비율 그대로 보이고(자르거나 늘리지 않는다) 높이만 사진마다 다르다.
+          열 안에서 위에서 아래로 쌓고, 사진 순서(최신순)는 왼쪽부터 한 칸씩 번갈아 놓는다. */}
+      <div className="grid grid-cols-3 items-start gap-x-2 px-2 pb-6">
+        {[0, 1, 2].map((col) => (
+          <ul key={col} className="flex flex-col gap-4">
+              {posts
+                .filter((_, i) => i % 3 === col)
+                .map((p) => (
+                  <li key={p.id}>
+                    <button type="button" onClick={() => setOpen(p)} className="block w-full text-left" aria-label={p.caption ? `게시물 열기: ${p.caption}` : "게시물 열기"}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={p.imageUrl}
+                        alt={p.caption || "듀얼샷"}
+                        loading="lazy"
+                        draggable={false}
+                        className="block h-auto w-full rounded-[12px] border border-foreground/25 bg-soft"
+                        style={{ aspectRatio: "auto 3 / 4" }}
+                      />
+                      {p.caption && <span className="mt-1.5 line-clamp-2 break-words px-0.5 text-center text-[11px] leading-snug">{p.caption}</span>}
+                    </button>
+                  </li>
+                ))}
+          </ul>
+        ))}
+      </div>
+      {open && (
+        <PostViewer
+          posts={posts}
+          startId={open.id}
+          onClose={closeViewer}
+          onDeleted={(id) => setPosts((cur) => cur && cur.filter((x) => x.id !== id))}
+        />
+      )}
     </>
   );
 }
