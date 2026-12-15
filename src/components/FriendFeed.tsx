@@ -5,34 +5,36 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { errorMessage } from "@/lib/errors";
 import { listHomeFeed, type Post } from "@/lib/posts";
+import { isSplashActive, markScreenReady } from "@/lib/splash";
 import { UsersIcon } from "./icons";
 import Logo from "./Logo";
 import PostViewer from "./PostViewer";
 import RequireLogin from "./RequireLogin";
 import { useRequestCount } from "./useRequestCount";
 
+type Feed = { posts: Post[] | null; error: string | null; setPosts: (f: (cur: Post[] | null) => Post[] | null) => void };
+
+// 사진 하나를 미리 받는다(성공하든 실패하든 끝나면 돌아온다. 사진 하나 때문에 화면이 영영 막히지 않게 실패도 끝으로 본다).
+const preload = (src: string) =>
+  new Promise<void>((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve();
+    img.onerror = () => resolve();
+    img.src = src;
+  });
+
 // 홈 탭: 내 글, 친구들의 글, 전체 공개 글을 최신순으로 보여 준다. 사진을 올리지 않아도 언제든 볼 수 있다.
-function Inner() {
+// 목록은 프로필을 기다리지 않고 로그인 상태가 정해지는 즉시 받기 시작한다(프로필 불러오기와 동시에).
+function Inner({ feed }: { feed: Feed }) {
   const { user } = useAuth();
   const userId = user?.id ?? null;
-  const [posts, setPosts] = useState<Post[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { posts, error, setPosts } = feed;
 
+  // 목록(또는 오류 화면)이 그려질 수 있게 되었으면 시작 화면을 걷어도 된다.
+  const shown = posts !== null || error !== null;
   useEffect(() => {
-    if (!userId) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const list = await listHomeFeed();
-        if (!cancelled) setPosts(list);
-      } catch (e) {
-        if (!cancelled) setError(errorMessage(e));
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [userId]);
+    if (shown) markScreenReady();
+  }, [shown]);
 
   if (error) return <p className="px-4 text-sm text-red-600">{error}</p>;
   if (!posts) return <p className="px-4 text-sm text-zinc-500">불러오는 중...</p>;
@@ -70,7 +72,29 @@ function Inner() {
 
 export default function FriendFeed() {
   const { user } = useAuth();
-  const pending = useRequestCount(user?.id ?? null);
+  const userId = user?.id ?? null;
+  const pending = useRequestCount(userId);
+  const [posts, setPosts] = useState<Post[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const list = await listHomeFeed();
+        // 앱을 막 열었을 때는 첫 사진까지 받은 뒤에 보여 준다(시작 화면이 가리고 있으므로 빈 칸이 보이지 않는다).
+        if (isSplashActive() && list[0]?.imageUrl) await preload(list[0].imageUrl);
+        if (!cancelled) setPosts(list);
+      } catch (e) {
+        if (!cancelled) setError(errorMessage(e));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+  const feed: Feed = { posts, error, setPosts };
   return (
     <div className="mx-auto flex w-full max-w-xl flex-1 flex-col">
       <header className="flex h-[75px] items-center justify-between border-b pr-2">
@@ -91,7 +115,7 @@ export default function FriendFeed() {
         </Link>
       </header>
       <RequireLogin>
-        <Inner />
+        <Inner feed={feed} />
       </RequireLogin>
     </div>
   );
