@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { useAuth } from "@/lib/auth";
 import { errorMessage } from "@/lib/errors";
 import { EXPORT_HEIGHT, EXPORT_WIDTH } from "@/lib/exportImage";
-import { CAPTION_MAX, DEFAULT_VISIBILITY, VISIBILITY_LABEL, createPost, type Visibility } from "@/lib/posts";
+import { CAPTION_MAX, DEFAULT_VISIBILITY, captionLength, clampCaption, VISIBILITY_LABEL, createPost, type Visibility } from "@/lib/posts";
 import { lockPageScroll, readVisualViewport, subscribeVisualViewport } from "@/lib/visualViewport";
 import Logo from "./Logo";
 
@@ -74,6 +74,8 @@ export default function PostScreen({ blob, onBack }: { blob: Blob; onBack: () =>
     }
   }
 
+  // 조합 중인 글자가 21번째로 잠깐 보여도 표시는 20을 넘지 않는다.
+  const count = Math.min(captionLength(caption), CAPTION_MAX);
   const canPost = configured && status === "in" && Boolean(user);
 
   return (
@@ -111,23 +113,35 @@ export default function PostScreen({ blob, onBack }: { blob: Blob; onBack: () =>
           )}
         </div>
         <div ref={captionRef} className="mx-auto w-full max-w-md px-4 pt-3">
-  <input
-    type="text"
-    value={caption}
-    onChange={(e) => setCaption(e.target.value.replace(/[\r\n]+/g, " ").slice(0, CAPTION_MAX))}
-    onFocus={() => setFocused(true)}
-    onBlur={() => setFocused(false)}
-    onKeyDown={(e) => {
-      if (e.key === "Enter") e.currentTarget.blur(); // 키보드를 닫아 POST가 보이게 한다
-    }}
-    enterKeyHint="done"
-    placeholder="Add a caption…"
-    aria-label="메모"
-    autoComplete="off"
-    // 16px 미만이면 iOS Safari가 입력창을 누를 때 화면을 확대한다.
-    className="h-11 w-full border-b bg-transparent text-base outline-none placeholder:text-zinc-500"
-    style={{ fontSize: 16 }}
-  />
+  <div className="flex items-center gap-3 border-b">
+    <input
+      type="text"
+      value={caption}
+      onChange={(e) => {
+        const v = e.target.value;
+        // 한글을 조합하는 중에는 값을 건드리지 않는다(건드리면 조합이 끊긴다). 조합이 끝나면 아래에서 자른다.
+        // 붙여넣기·영문 입력은 조합이 아니므로 바로 20자로 자른다.
+        const composing = (e.nativeEvent as InputEvent).isComposing;
+        setCaption(composing ? v.replace(/[\r\n]+/g, " ") : clampCaption(v));
+      }}
+      onCompositionEnd={(e) => setCaption(clampCaption(e.currentTarget.value))}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur(); // 키보드를 닫아 POST가 보이게 한다
+      }}
+      enterKeyHint="done"
+      placeholder="Add a caption…"
+      aria-label="메모"
+      autoComplete="off"
+      // 16px 미만이면 iOS Safari가 입력창을 누를 때 화면을 확대한다.
+      className="h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-zinc-500"
+      style={{ fontSize: 16 }}
+    />
+    <span aria-live="off" aria-label={`${count}자 / 최대 ${CAPTION_MAX}자`} className="flex-none text-xs tabular-nums" style={{ color: count >= CAPTION_MAX ? "var(--foreground)" : "var(--gray-text)" }}>
+      {count}/{CAPTION_MAX}
+    </span>
+  </div>
         </div>
       </div>
 

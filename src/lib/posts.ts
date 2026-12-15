@@ -13,7 +13,22 @@ export const VISIBILITY_HINT: Record<Visibility, string> = {
 };
 // 새 게시물의 기본 공개 범위
 export const DEFAULT_VISIBILITY: Visibility = "friends";
-export const CAPTION_MAX = 500;
+// 한 줄 메모는 공백을 포함해 20자까지. 완성된 한글 한 글자, 눈에 보이는 이모지 하나를 각각 1자로 센다.
+// (DB는 500자까지 허용하므로, 이 제한은 화면과 게시 함수에서 지킨다.)
+export const CAPTION_MAX = 20;
+
+const segmenter = typeof Intl !== "undefined" && "Segmenter" in Intl ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+function graphemes(text: string): string[] {
+  const t = text.normalize("NFC"); // 풀어 쓴 자모(ㅎ+ㅏ+ㄴ)도 한 글자로 합친다
+  return segmenter ? Array.from(segmenter.segment(t), (x) => x.segment) : Array.from(t);
+}
+export const captionLength = (text: string) => graphemes(text).length;
+// 줄바꿈은 공백으로 바꾸고, 20자를 넘는 뒷부분을 자른다.
+export function clampCaption(text: string): string {
+  const one = text.replace(/[\r\n]+/g, " ");
+  const g = graphemes(one);
+  return g.length <= CAPTION_MAX ? one : g.slice(0, CAPTION_MAX).join("");
+}
 
 export type Post = {
   id: string;
@@ -112,7 +127,7 @@ export async function createPost(
   if (up.error) throw new Error(up.error.message);
   const ins = await sb
     .from("posts")
-    .insert({ author: userId, image_path: path, caption: caption.trim(), visibility });
+    .insert({ author: userId, image_path: path, caption: clampCaption(caption).trim(), visibility });
   if (ins.error) {
     // 게시물 행이 없으면 이미지는 쓸 곳이 없어서 정리해 둔다(실패해도 무시).
     await sb.storage.from("posts").remove([path]).catch(() => undefined);
