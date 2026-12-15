@@ -5,7 +5,6 @@ import {
   FONTS,
   filterOf,
   OUTLINE_WIDTH_EM,
-  outlineColorOf,
   type Border,
   type Adjust,
   type FilterId,
@@ -370,7 +369,7 @@ export async function renderDualShot(input: ExportInput): Promise<HTMLCanvasElem
     // 줄 높이는 화면과 같은 1.25배. 각 줄은 줄 높이의 가운데에 맞춘다.
     if (t.outline) {
       // 화면(paint-order: stroke fill)과 같게, 윤곽선을 먼저 그리고 글자를 그 위에 얹는다.
-      ctx.strokeStyle = outlineColorOf(t.color);
+      ctx.strokeStyle = t.outlineColor;
       ctx.lineWidth = OUTLINE_WIDTH_EM * px;
       ctx.lineJoin = "round";
       ctx.miterLimit = 2;
