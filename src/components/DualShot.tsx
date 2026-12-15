@@ -1216,8 +1216,23 @@ export default function DualShot() {
           photos={{ big: photos.big!, small: photos.small! }}
           facings={facings}
           onDone={(r) => {
+            // 흔들린 사진을 다시 찍기로 했으면 촬영으로 돌아간다.
+            if (r.retake.length > 0) {
+              r.retake.forEach(retake);
+              setChecking(false);
+              return;
+            }
             setOriginals({ big: photos.big!, small: photos.small! });
             setPhotos(r.photos);
+            // 어두운 사진은 편집기의 밝기 값으로 올린다(원본은 그대로이고 보정 탭에서 되돌릴 수 있다).
+            setAdjust((a) => {
+              const next = { ...a };
+              for (const sl of ["big", "small"] as Slot[]) {
+                const v = r.brighten[sl];
+                if (v !== undefined) next[sl] = { ...a[sl], brightness: v };
+              }
+              return next;
+            });
             setChecking(false);
             setConfirmed(true);
           }}
