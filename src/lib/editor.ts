@@ -35,6 +35,9 @@ export const OUTLINE_WIDTH_EM = 0.16;
 export const OUTLINE_MIN_SIZE = 3;
 export const TEXT_SIZE_MIN = 3;
 export const TEXT_SIZE_MAX = 40;
+// 글자 가로·세로 늘이기(%) 범위. 손잡이로 끌어 바꾼다.
+export const TEXT_SCALE_MIN = 20;
+export const TEXT_SCALE_MAX = 600;
 
 // 어떤 색 위에 올릴 글자·기호가 잘 보이도록 검정 또는 흰색을 고른다(밝은 바탕이면 검정).
 export function outlineColorOf(hex: string): string {

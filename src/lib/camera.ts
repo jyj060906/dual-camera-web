@@ -61,6 +61,23 @@ export function cameraProblem(e: unknown): CameraProblem {
   return { name, message, denied: name === "NotAllowedError" || name === "SecurityError" };
 }
 
+// 브라우저가 알려 주는 카메라 권한 상태. 이 API를 쓸 수 없는 브라우저에서는 "unknown"이다.
+export async function cameraPermission(): Promise<PermissionState | "unknown"> {
+  try {
+    return (await navigator.permissions.query({ name: "camera" as PermissionName })).state;
+  } catch {
+    return "unknown";
+  }
+}
+
+// 카메라가 켜진 뒤에 저절로 꺼졌을 때(권한을 끔, 다른 앱이 가져감, 기기가 중단함) 화면에 보일 안내를 만든다.
+export async function endedProblem(): Promise<CameraProblem> {
+  if ((await cameraPermission()) === "denied") {
+    return { name: "NotAllowedError", message: "카메라 권한이 꺼졌어요.", denied: true };
+  }
+  return { name: "TrackEnded", message: "카메라 연결이 끊겼어요. 다른 앱이 카메라를 쓰고 있지 않은지 확인해 주세요.", denied: false };
+}
+
 // 카메라를 연다. wideLensId가 있으면 그 초광각 렌즈를, 없으면 방향(facing)에 맞는 기본 렌즈를 연다.
 // 그 방향의 카메라가 없거나 조건이 맞지 않으면 아무 카메라나 열어 본다(권한 거부는 다시 시도하지 않는다).
 export async function openCamera(facing: Facing, wideLensId?: string): Promise<MediaStream> {
