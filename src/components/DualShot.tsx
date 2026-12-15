@@ -3,7 +3,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { TextureLayers, type TextureId } from "./textures";
 import { AdjustIcon, CropIcon, FilterIcon, FrameIcon, ResizeIcon, TextIcon } from "./icons";
-import PublishPanel from "./PublishPanel";
+import PostScreen from "./PostScreen";
+import { lockPageScroll, readVisualViewport, subscribeVisualViewport } from "@/lib/visualViewport";
 import PrivacyCheck from "./PrivacyCheck";
 import CameraHelp from "./CameraHelp";
 import Logo from "./Logo";
@@ -194,23 +195,6 @@ type TabId = "filter" | "adjust" | "layout" | "size" | "crop" | "save";
 // 손가락 탭·쓸기의 시간 간격을 잴 때 쓴다. 터치 이벤트 안에서만 부른다.
 const nowMs = () => Date.now();
 
-// 키보드가 올라오면 보이는 영역(visual viewport)이 줄어든다. 편집 화면을 그 크기에 맞추려고 위치·높이를 읽는다.
-function subscribeVisualViewport(cb: () => void) {
-  const v = window.visualViewport;
-  v?.addEventListener("resize", cb);
-  v?.addEventListener("scroll", cb);
-  window.addEventListener("resize", cb);
-  return () => {
-    v?.removeEventListener("resize", cb);
-    v?.removeEventListener("scroll", cb);
-    window.removeEventListener("resize", cb);
-  };
-}
-const readVisualViewport = () => {
-  const v = window.visualViewport;
-  return v ? `${Math.round(v.offsetTop)}|${Math.round(v.height)}` : "";
-};
-
 const EXPORT_SIZE_LABEL = `${EXPORT_WIDTH}×${EXPORT_HEIGHT}`;
 
 export default function DualShot() {
@@ -250,6 +234,12 @@ export default function DualShot() {
   const [selectedText, setSelectedText] = useState<number | null>(null);
   const [editingText, setEditingText] = useState<number | null>(null);
   const [tab, setTab] = useState<TabId | null>(null);
+  // 마지막 게시 화면에 올릴 이미지(편집을 마친 결과). 있으면 게시 화면이 편집 화면 위에 뜬다.
+  const [postBlob, setPostBlob] = useState<Blob | null>(null);
+  const [preparingPost, setPreparingPost] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const photoWrapRef = useRef<HTMLDivElement>(null);
+  const [photoShift, setPhotoShift] = useState(0);
   const nextTextId = useRef(1);
   const [format, setFormat] = useState<"jpg" | "png">("jpg");
   const [saving, setSaving] = useState(false);
@@ -304,8 +294,13 @@ export default function DualShot() {
   // 편집 중에는 하단 메뉴를 숨긴다. 화면을 벗어나면 다시 보인다.
   useEffect(() => {
     if (!editing) return;
-    document.documentElement.setAttribute("data-hide-nav", "");
-    return () => document.documentElement.removeAttribute("data-hide-nav");
+    const html = document.documentElement;
+    html.setAttribute("data-hide-nav", "");
+    const unlock = lockPageScroll();
+    return () => {
+      html.removeAttribute("data-hide-nav");
+      unlock();
+    };
   }, [editing]);
   const aspect = smallAspect;
 
@@ -644,10 +639,45 @@ export default function DualShot() {
     stageRef.current?.querySelector<HTMLTextAreaElement>('textarea[aria-label="텍스트 직접 수정"]')?.focus({ preventScroll: true });
   }
   const visualViewportKey = useSyncExternalStore(subscribeVisualViewport, readVisualViewport, () => "");
-  // 글자를 입력하는 중이면 키보드를 뺀 보이는 영역에 화면을 맞춘다. 사진은 퍼센트 기준이라 글자 위치는 그대로이고,
-  // 사진이 줄어든 만큼 입력 중인 글자와 커서가 항상 키보드 위에 보인다.
+  // 키보드가 올라와도 사진의 크기는 바꾸지 않는다(편집 화면 높이는 그대로 100dvh). 대신 화면(보이는 영역)이 위로 밀려 올라가면
+  // 편집 화면이 그 위치를 따라가고(vvTop), 조절 줄은 보이는 영역의 맨 아래(키보드 바로 위)에 붙인다(vvHeight).
   const [vvTop, vvHeight] = visualViewportKey ? visualViewportKey.split("|").map(Number) : [0, 0];
-  const rootStyle: React.CSSProperties = editingText !== null && vvHeight > 0 ? { top: vvTop, height: vvHeight } : { bottom: 0 };
+  const keyboardOn = editingText !== null && vvHeight > 0;
+  const rootStyle: React.CSSProperties = { top: keyboardOn ? vvTop : 0 };
+  async function openPost() {
+    if (preparingPost) return;
+    setTab(null);
+    setPreparingPost(true);
+    setSaveError(null);
+    try {
+      setPostBlob(await renderBlob("image/jpeg"));
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : "사진을 만들지 못했습니다.");
+      setTab("save");
+    } finally {
+      setPreparingPost(false);
+    }
+  }
+  // 글자를 입력하다 키보드가 그 글자를 가리면 사진 전체를 위로 올린다. 크기는 그대로이고 글자의 사진 위 위치도 그대로이다.
+  // (올라간 정도와 상관없이 재도록, 같은 사진 상자 기준의 차이로 계산한다.)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const wrap = photoWrapRef.current;
+    const el = editingText === null ? null : stageRef.current?.querySelector<HTMLElement>(`[data-text-id="${editingText}"]`);
+    if (!wrap || !el || !keyboardOn) {
+      setPhotoShift((p) => (p ? 0 : p));
+      return;
+    }
+    const w = wrap.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    const top0 = wrap.offsetTop + (r.top - w.top);
+    const bottom0 = wrap.offsetTop + (r.bottom - w.top);
+    const limit = vvHeight - (textControlsRef.current?.offsetHeight ?? 0) - 8;
+    let next = Math.min(0, limit - bottom0); // 글자 아래 끝이 조절 줄 위에 오도록
+    next = Math.min(0, Math.max(next, 64 + 8 - top0)); // 그래도 글자 위 끝은 머리글 아래에 둔다
+    next = Math.round(next);
+    setPhotoShift((p) => (Math.abs(p - next) < 0.5 ? p : next));
+  });
   const editingItem = editingText === null ? null : (texts.find((x) => x.id === editingText) ?? null);
 
   function removeText(id: number) {
@@ -1407,12 +1437,12 @@ export default function DualShot() {
 
       {editing && (
         <div
-          className="fixed inset-x-0 top-0 z-10 flex flex-col bg-background"
+          ref={rootRef}
+          className="fixed inset-x-0 z-10 flex h-dvh flex-col overflow-hidden bg-background [container-type:size]"
           style={rootStyle}
         >
-          {/* 화면 전체를 쓴다: 위에 머리글, 그 아래 사진, 맨 아래에 도구 패널과 도구 탭. 남는 높이는 머리글 칸이 가져간다. */}
-          <div className="flex min-h-0 flex-1 flex-col [container-type:size]">
-            <div className="flex min-h-16 flex-1 items-end border-b">
+          {/* 위에 머리글(높이 고정), 그 아래 사진(크기 고정), 남는 아래쪽은 도구 패널 자리. 패널을 열고 닫거나 키보드가 올라와도 사진 크기는 변하지 않는다. */}
+          <div className="relative z-30 h-16 flex-none border-b bg-background">
             <div className="mx-auto flex h-16 w-full max-w-xl items-center justify-between px-4">
               {editingText === null ? (
                 <button
@@ -1429,13 +1459,23 @@ export default function DualShot() {
                 <span />
               )}
               {editingText === null ? (
-                <button
-                  type="button"
-                  onClick={() => setTab("save")}
-                  className={`h-11 px-6 text-base font-extrabold ${tab === "save" ? "bg-sel text-sel-ink ring-1 ring-foreground" : "bg-foreground text-background"}`}
-                >
-                  게시
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setTab((cur) => (cur === "save" ? null : "save"))}
+                    className={`h-11 px-3 text-base font-bold ${tab === "save" ? "bg-sel text-sel-ink ring-1 ring-foreground" : ""}`}
+                  >
+                    저장
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openPost}
+                    disabled={preparingPost}
+                    className="h-11 bg-foreground px-6 text-base font-extrabold text-background disabled:opacity-50"
+                  >
+                    {preparingPost ? "…" : "게시"}
+                  </button>
+                </div>
               ) : (
                 // 키보드를 닫고 어두운 막을 걷고, 글자는 사진에 남긴다.
                 <button
@@ -1449,9 +1489,18 @@ export default function DualShot() {
                 </button>
               )}
             </div>
-            </div>
-            {/* 사진은 화면 폭에 꽉 차게(3:4). 남는 높이는 위쪽 머리글 칸이 가져간다. */}
-            <div className="relative mx-auto flex-none" style={{ height: "min(133.333cqw, calc(100cqh - 4rem))", aspectRatio: "3 / 4" }}>
+          </div>
+          {/* 사진은 화면 폭에 꽉 차게(3:4). 글자를 입력할 때 키보드에 가려지면 사진 전체를 위로 올릴 뿐 크기·글자 위치는 그대로이다. */}
+            <div
+              ref={photoWrapRef}
+              className="relative mx-auto flex-none"
+              style={{
+                height: "min(133.333cqw, calc(100cqh - 4rem - 11rem))",
+                aspectRatio: "3 / 4",
+                transform: photoShift ? `translateY(${photoShift}px)` : undefined,
+                transition: "transform 150ms ease-out",
+              }}
+            >
               {/* 편집 영역. 사진 틀(잘라내기 영역)은 고정이고, 틀 바깥의 빈 테두리를 밀거나
                   휠로 스크롤하면 사진이 틀 아래에서 움직인다. 사진·조절점·글자를 만지면 편집이다. */}
               <div
@@ -1682,21 +1731,29 @@ export default function DualShot() {
                       ["top", "위", (deleteBtn.l + deleteBtn.bx) / 2, deleteBtn.y],
                       ["bottom", "아래", (deleteBtn.l + deleteBtn.bx) / 2, deleteBtn.by],
                     ] as const
-                  ).map(([side, label, hx, hy]) => (
+                  ).map(([side, label, hx, hy]) => {
+                    // 작은 글자에서는 손잡이가 글자 가운데까지 덮어 더블탭이 손잡이에 걸리지 않도록, 눌리는 범위를 글자 크기에 맞춰 줄인다.
+                    const tw = deleteBtn.bx - deleteBtn.l;
+                    const th = deleteBtn.by - deleteBtn.y;
+                    const sideEdge = side === "left" || side === "right";
+                    const hitW = sideEdge ? Math.min(36, Math.max(16, tw / 3)) : Math.min(36, Math.max(24, tw * 0.5));
+                    const hitH = sideEdge ? Math.min(36, Math.max(24, th * 0.5)) : Math.min(36, Math.max(16, th / 3));
+                    return (
                     <button
                       key={side}
                       type="button"
                       // eslint-disable-next-line react-hooks/refs -- 손으로 끌 때만 실행되는 이벤트 핸들러다.
                       onPointerDown={(e) => startTextSide(e, side)}
                       aria-label={`글자 ${label} 손잡이`}
-                      className={`absolute z-20 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center ${side === "left" || side === "right" ? "cursor-ew-resize" : "cursor-ns-resize"}`}
-                      style={{ left: hx, top: hy, touchAction: "none" }}
+                      className={`absolute z-20 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center ${sideEdge ? "cursor-ew-resize" : "cursor-ns-resize"}`}
+                      style={{ left: hx, top: hy, width: hitW, height: hitH, touchAction: "none" }}
                     >
                       <span
-                        className={`block border-2 border-black bg-white shadow ${side === "left" || side === "right" ? "h-[22px] w-[10px]" : "h-[10px] w-[22px]"} rounded-full`}
+                        className={`block flex-none border-2 border-black bg-white shadow ${sideEdge ? "h-[22px] w-[10px]" : "h-[10px] w-[22px]"} rounded-full`}
                       />
                     </button>
-                  ))}
+                    );
+                  })}
                 {deleteBtn && selectedText !== null && (
                   <button
                     onClick={() => removeText(selectedText)}
@@ -1745,10 +1802,9 @@ export default function DualShot() {
                 </div>
               )}
             </div>
-          </div>
 
           {tab !== null && editingText === null && (
-          <div className="max-h-[36dvh] flex-none overflow-y-auto border-t px-4 py-3">
+          <div className="min-h-0 flex-1 overflow-y-auto border-t px-4 py-3">
           {tab === "layout" && (
             <div className="flex flex-col gap-3">
               <div className="flex items-center gap-2">
@@ -2029,7 +2085,6 @@ export default function DualShot() {
                 원본 사진 2장 저장
               </button>
               {saveError && <p className="text-red-500">{saveError}</p>}
-              <PublishPanel makeImage={() => renderBlob("image/jpeg")} />
             </div>
           )}
           </div>
@@ -2037,15 +2092,18 @@ export default function DualShot() {
 
           {/* 글자를 입력하는 동안 키보드 바로 위에 붙는 조절 줄: 글꼴 · 색 · 크기 · 윤곽선. 바꾸면 사진 위 글자에 바로 보인다. */}
           {editingItem && (
-            <TextControls
-              item={editingItem}
-              boxRef={textControlsRef}
-              onChange={(patch) => updateText(editingItem.id, patch)}
-              onRefocus={refocusText}
-            />
+            <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex flex-col justify-end" style={{ height: keyboardOn ? vvHeight : "100%" }}>
+              <TextControls
+                item={editingItem}
+                boxRef={textControlsRef}
+                onChange={(patch) => updateText(editingItem.id, patch)}
+                onRefocus={refocusText}
+              />
+            </div>
           )}
         </div>
       )}
+      {editing && postBlob && <PostScreen blob={postBlob} onBack={() => setPostBlob(null)} />}
     </section>
   );
 }
@@ -2096,7 +2154,7 @@ function TextControls({
     <div
       ref={boxRef}
       data-text-controls
-      className="flex-none border-t bg-background px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2"
+      className="pointer-events-auto flex-none border-t bg-background px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2"
       onPointerUp={onRefocus}
     >
       <div role="radiogroup" aria-label="글꼴" className="hscroll flex gap-2 pb-2">
