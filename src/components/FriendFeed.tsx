@@ -5,10 +5,11 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { errorMessage } from "@/lib/errors";
 import { listHomeFeed, type Post } from "@/lib/posts";
+import { isSplashActive, markScreenReady } from "@/lib/splash";
 import PostViewer from "./PostViewer";
 import RequireLogin from "./RequireLogin";
 
-// "친구 사진" 화면: 내 글, 친구들의 글, 전체 공개 글을 최신순으로 보여 준다(하트·댓글 포함).
+// 홈의 feed: 내 글, 친구들의 글, 전체 공개 글을 최신순으로 보여 준다(하트·댓글 포함).
 function Inner() {
   const { user } = useAuth();
   const userId = user?.id ?? null;
@@ -21,6 +22,14 @@ function Inner() {
     (async () => {
       try {
         const list = await listHomeFeed();
+        // 시작 화면이 떠 있으면 첫 사진까지 받은 뒤에 걷는다(실패해도 끝난 것으로 본다).
+        if (isSplashActive() && list[0]) {
+          await new Promise<void>((resolve) => {
+            const img = new Image();
+            img.onload = img.onerror = () => resolve();
+            img.src = list[0].imageUrl;
+          });
+        }
         if (!cancelled) setPosts(list);
       } catch (e) {
         if (!cancelled) setError(errorMessage(e));
@@ -30,6 +39,11 @@ function Inner() {
       cancelled = true;
     };
   }, [userId]);
+
+  const shown = posts !== null || error !== null;
+  useEffect(() => {
+    if (shown) markScreenReady();
+  }, [shown]);
 
   if (error) return <p className="px-4 text-sm text-red-600">{error}</p>;
   if (!posts) return <p className="px-4 text-sm text-zinc-500">불러오는 중...</p>;

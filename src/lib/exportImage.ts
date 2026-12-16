@@ -13,13 +13,17 @@ import {
   type TextItem,
   type Xform,
 } from "./editor";
+import { artOf, isCloud, type Sticker } from "./stickers";
+import { CLOUD_BORDER, CLOUD_PATH, CLOUD_TAIL, cloudImageBox } from "./cloud";
 import type { TextureId } from "@/components/textures";
 
 export const EXPORT_WIDTH = 1080;
 export const EXPORT_HEIGHT = 1440;
 
 export type ExportInput = {
-  photos: Record<Slot, string>;
+  photos: { big: string; small: string | null }; // small이 없으면 사진 한 장 꾸미기
+  height?: number; // 저장 높이(너비는 1080). 없으면 3:4
+  stickers: Sticker[];
   adjust: Record<Slot, Adjust>;
   filters: Record<Slot, FilterId>;
   textures: Record<Slot, TextureId[]>;
@@ -292,12 +296,12 @@ function fontFamily(item: TextItem): string {
 
 export async function renderDualShot(input: ExportInput): Promise<HTMLCanvasElement> {
   const W = EXPORT_WIDTH;
-  const H = EXPORT_HEIGHT;
+  const H = input.height ?? EXPORT_HEIGHT;
   const k = W / input.stageWidthPx;
 
   const [bigImg, smallImg] = await Promise.all([
     loadImage(input.photos.big),
-    loadImage(input.photos.small),
+    input.photos.small ? loadImage(input.photos.small) : null,
   ]);
 
   // 글꼴이 준비된 뒤에 그려야 선택한 글꼴로 저장된다.
@@ -321,40 +325,88 @@ export async function renderDualShot(input: ExportInput): Promise<HTMLCanvasElem
   drawPhotoX(ctx, bigImg, full, input.xform.big, filterOf(input.adjust.big, input.filters.big), k);
   drawTextures(ctx, input.textures.big, full, k);
 
-  // 작은 사진
-  const aspect = input.smallAspect;
-  const bw = (input.smallSize / 100) * W;
-  const box: Box = {
-    x: (input.smallPos.x / 100) * W,
-    y: (input.smallPos.y / 100) * H,
-    w: bw,
-    h: bw / aspect,
-  };
+  if (smallImg) {
+    // 작은 사진
+    const aspect = input.smallAspect;
+    const bw = (input.smallSize / 100) * W;
+    const box: Box = {
+      x: (input.smallPos.x / 100) * W,
+      y: (input.smallPos.y / 100) * H,
+      w: bw,
+      h: bw / aspect,
+    };
 
-  ctx.save();
-  ctx.shadowColor = "rgba(0,0,0,0.15)";
-  ctx.shadowBlur = 8 * k;
-  ctx.shadowOffsetY = 4 * k;
-  // 바깥 모양을 테두리 색(기본은 흰색)으로 채우고, 그 안쪽에 사진을 넣는다.
-  const borderPx = input.border.on ? (input.border.thickness / 100) * W : null;
-  ctx.fillStyle = input.border.on ? input.border.color : "white";
-  traceShape(ctx, input.frame, box, k, 0);
-  ctx.fill();
-  ctx.restore();
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.15)";
+    ctx.shadowBlur = 8 * k;
+    ctx.shadowOffsetY = 4 * k;
+    // 바깥 모양을 테두리 색(기본은 흰색)으로 채우고, 그 안쪽에 사진을 넣는다.
+    const borderPx = input.border.on ? (input.border.thickness / 100) * W : null;
+    ctx.fillStyle = input.border.on ? input.border.color : "white";
+    traceShape(ctx, input.frame, box, k, 0);
+    ctx.fill();
+    ctx.restore();
 
-  const inner = innerBox(input.frame, box, k, borderPx);
-  ctx.save();
-  if (input.frame === "polaroid") {
-    ctx.beginPath();
-    ctx.rect(inner.x, inner.y, inner.w, inner.h);
-  } else {
-    traceShape(ctx, input.frame, box, k, frameInset(borderPx));
+    const inner = innerBox(input.frame, box, k, borderPx);
+    ctx.save();
+    if (input.frame === "polaroid") {
+      ctx.beginPath();
+      ctx.rect(inner.x, inner.y, inner.w, inner.h);
+    } else {
+      traceShape(ctx, input.frame, box, k, frameInset(borderPx));
+    }
+    ctx.clip();
+    drawPhotoX(ctx, smallImg, inner, input.xform.small, filterOf(input.adjust.small, input.filters.small), k);
+    drawTextures(ctx, input.textures.small, inner, k);
+    ctx.restore();
+  } else if (input.border.on) {
+    // 사진 한 장일 때의 테두리는 사진 외곽선이다(화면의 CSS border와 같이 안쪽으로 두른다).
+    const t = (input.border.thickness / 100) * W;
+    ctx.strokeStyle = input.border.color;
+    ctx.lineWidth = t;
+    ctx.strokeRect(t / 2, t / 2, W - t, H - t);
   }
-  ctx.clip();
-  drawPhotoX(ctx, smallImg, inner, input.xform.small, filterOf(input.adjust.small, input.filters.small), k);
-  drawTextures(ctx, input.textures.small, inner, k);
-  ctx.restore();
 
+  // 스티커(글자 아래). 화면과 같이 가운데 위치 → 회전 → 너비 순서로 놓는다.
+  for (const st of input.stickers) {
+    const art = artOf(st.art, st.color, W / H);
+    const unit = ((st.size / 100) * W) / art.w;
+    ctx.save();
+    ctx.translate((st.x / 100) * W, (st.y / 100) * H);
+    ctx.rotate((st.rotate * Math.PI) / 180);
+    ctx.scale(unit, unit);
+    ctx.translate(-art.w / 2, -art.h / 2);
+    if (isCloud(st.art)) {
+      // 흰 테두리 → 구름 모양으로 자른 사진 → 꼬리 (화면의 CloudArt와 같은 순서)
+      const shape = new Path2D(CLOUD_PATH);
+      ctx.fillStyle = ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = CLOUD_BORDER;
+      ctx.lineJoin = "round";
+      ctx.stroke(shape);
+      ctx.fill(shape);
+      if (st.photo) {
+        const img = await loadImage(st.photo.src);
+        const b = cloudImageBox(st.photo);
+        ctx.save();
+        ctx.clip(shape);
+        ctx.drawImage(img, b.x, b.y, b.w, b.h);
+        ctx.restore();
+      }
+      if (st.tail) {
+        for (const c of CLOUD_TAIL) {
+          ctx.beginPath();
+          ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    } else {
+      for (const path of art.paths) {
+        ctx.fillStyle = path.fill;
+        ctx.fill(new Path2D(path.d));
+      }
+    }
+    ctx.restore();
+  }
 
   // 텍스트
   for (const t of input.texts) {
@@ -365,6 +417,15 @@ export async function renderDualShot(input: ExportInput): Promise<HTMLCanvasElem
     ctx.textBaseline = "middle";
     ctx.textAlign = "left";
     ctx.translate((t.x / 100) * W, (t.y / 100) * H);
+    if (t.rotate) {
+      // 늘인 뒤의 글자 상자 가운데를 기준으로 돌린다(화면의 textTransform과 같다).
+      const lines = t.text.split("\n");
+      const bw = Math.max(...lines.map((l) => ctx.measureText(l).width)) * (t.scaleX / 100);
+      const bh = lines.length * px * 1.25 * (t.scaleY / 100);
+      ctx.translate(bw / 2, bh / 2);
+      ctx.rotate((t.rotate * Math.PI) / 180);
+      ctx.translate(-bw / 2, -bh / 2);
+    }
     ctx.scale(t.scaleX / 100, t.scaleY / 100);
     // 줄 높이는 화면과 같은 1.25배. 각 줄은 줄 높이의 가운데에 맞춘다.
     if (t.outline) {
