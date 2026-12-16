@@ -137,7 +137,7 @@ export default function PostScreen({ blob, onBack }: { blob: Blob; onBack: () =>
         >
           {url && (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={url} alt="편집한 사진" draggable={false} className="block h-full w-full rounded-[16px] object-cover" />
+            <img src={url} alt="편집한 사진" draggable={false} className="block h-full w-full rounded-[16px] object-contain" />
           )}
         </div>
         <div ref={captionRef} className="mx-auto w-full max-w-md px-4 pt-3">

@@ -3,39 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/auth";
+import { FramesIcon, GridIcon, HomeIcon } from "./icons";
 import { useNewComments } from "./useNewComments";
 
-// 하단 탭 3개: 홈 / 촬영(가운데 큰 버튼) / 나. 로그인 화면에서는 보이지 않는다.
-const HIDDEN = ["/login", "/auth"];
-
-const iconProps = { width: 24, height: 24, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "aria-hidden": true } as const;
-
-function HomeIcon({ on }: { on: boolean }) {
-  return (
-    <svg {...iconProps} strokeWidth={on ? 2.4 : 2} strokeLinejoin="round">
-      <path d="M4 11 12 4l8 7v9H4z" />
-      <path d="M10 20v-6h4v6" />
-    </svg>
-  );
-}
-
-function ShootIcon({ on }: { on: boolean }) {
-  return (
-    <svg {...iconProps} strokeWidth={on ? 2.4 : 2}>
-      <circle cx="12" cy="12" r="8" />
-      <circle cx="12" cy="12" r="3" fill="currentColor" />
-    </svg>
-  );
-}
-
-function MeIcon({ on }: { on: boolean }) {
-  return (
-    <svg {...iconProps} strokeWidth={on ? 2.4 : 2}>
-      <circle cx="12" cy="8" r="4" />
-      <path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" />
-    </svg>
-  );
-}
+// 하단 탭 3개: 홈 / 촬영 / feed. 로그인 화면과 사진 주고받기 화면에서는 보이지 않는다.
+const HIDDEN = ["/login", "/auth", "/exchange"];
 
 export default function BottomNav() {
   const pathname = usePathname();
@@ -44,46 +16,39 @@ export default function BottomNav() {
   const newComment = useNewComments(user?.id ?? null, pathname === "/me");
   if (HIDDEN.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return null;
 
-  const isHome = pathname === "/";
-  const isShoot = pathname === "/shoot";
-  const isMe = ["/me", "/profile", "/friends"].some((p) => pathname === p || pathname.startsWith(`${p}/`));
-  // 시안의 하단 탭: 아이콘 + 이름, 같은 너비 3칸. 선택된 칸은 굵은 글자, 선택 색 바탕, 위쪽 굵은 선.
-  const item = (on: boolean) =>
-    `flex h-16 flex-1 flex-col items-center justify-center gap-1 text-xs ${
-      on ? "bg-sel font-extrabold text-sel-ink shadow-[inset_0_3px_0_var(--foreground)]" : "font-medium text-gray-off"
-    }`;
+  const isHome = pathname === "/" || pathname.startsWith("/friends");
+  const isShoot = pathname === "/shoot" || pathname.startsWith("/duo");
+  const isFeed = ["/me", "/profile"].some((p) => pathname === p || pathname.startsWith(`${p}/`));
+  // 선택된 탭은 채운 아이콘과 굵은 글자로 구분한다.
+  const item = (on: boolean) => `flex h-16 min-w-11 flex-1 flex-col items-center justify-center gap-1 text-xs ${on ? "font-extrabold" : "font-medium"}`;
 
   return (
     <>
       {/* 고정된 탭이 내용을 가리지 않도록 자리를 비워 둔다 */}
       <div aria-hidden data-bottom-nav className="h-[calc(4rem+env(safe-area-inset-bottom))] flex-none" />
-      <nav
-        aria-label="주요 메뉴"
-        data-bottom-nav
-        className="fixed inset-x-0 bottom-0 z-20 border-t bg-background pb-[env(safe-area-inset-bottom)]"
-      >
-        <div className="mx-auto flex max-w-xl items-stretch">
+      <nav aria-label="주요 메뉴" data-bottom-nav className="fixed inset-x-0 bottom-0 z-20 bg-background pb-[env(safe-area-inset-bottom)]">
+        <div className="mx-auto flex max-w-md items-stretch">
           <Link href="/" className={item(isHome)} aria-current={isHome ? "page" : undefined}>
-            <HomeIcon on={isHome} />
+            <HomeIcon filled={isHome} />
             홈
           </Link>
           <Link href="/shoot" className={item(isShoot)} aria-current={isShoot ? "page" : undefined}>
-            <ShootIcon on={isShoot} />
+            <FramesIcon filled={isShoot} />
             촬영
           </Link>
-          <Link href="/me" className={item(isMe)} aria-current={isMe ? "page" : undefined}>
+          <Link href="/me" className={item(isFeed)} aria-current={isFeed ? "page" : undefined}>
             <span className="relative">
-              <MeIcon on={isMe} />
+              <GridIcon filled={isFeed} />
               {newComment && (
                 <span
                   role="status"
                   aria-label="내 게시물에 새 댓글이 있어요"
                   className="absolute -right-1 -top-0.5 h-2 w-2 rounded-full"
-                  style={{ background: "#E5252A" }}
+                  style={{ background: "var(--foreground)" }}
                 />
               )}
             </span>
-            나
+            <span style={{ fontFamily: "var(--font-noto-sans-kr), sans-serif" }}>feed</span>
           </Link>
         </div>
       </nav>

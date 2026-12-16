@@ -4,6 +4,10 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { TextureLayers, type TextureId } from "./textures";
 import { AdjustIcon, CropIcon, FilterIcon, FrameIcon, ResizeIcon, TextIcon } from "./icons";
 import PostScreen from "./PostScreen";
+import SendScreen from "./SendScreen";
+import type { SendTarget } from "./ShootRoute";
+import { displayName } from "./Avatar";
+import { useRouter } from "next/navigation";
 import { lockPageScroll, readVisualViewport, subscribeVisualViewport } from "@/lib/visualViewport";
 import PrivacyCheck from "./PrivacyCheck";
 import CameraHelp from "./CameraHelp";
@@ -197,7 +201,19 @@ const nowMs = () => Date.now();
 
 const EXPORT_SIZE_LABEL = `${EXPORT_WIDTH}×${EXPORT_HEIGHT}`;
 
-export default function DualShot() {
+// duo가 있으면 친구와 같이 찍기의 내 한 컷을 찍는 카메라만 쓴다. 같은 카메라 화면에서 전면 카메라로 직접 셔터를 누르고,
+// 저장될 영역과 가이드가 더해진다.
+export type DuoCamera = {
+  header: React.ReactNode; // 참여 중인 친구 이름·상태·내 컷 위치
+  overlay: React.ReactNode; // 미리보기 위의 가이드(저장되지 않는다)
+  footer: React.ReactNode; // 셔터 옆(포즈 선택)
+  onShot: (dataUrl: string) => void;
+  onCameraState: (state: "starting" | "ok" | "denied" | "off") => void;
+};
+
+// target이 있으면 친구에게 보낼 사진을 찍는다. 촬영·편집은 같고, 마지막 단계만 "게시" 대신 "보내기"다.
+export default function DualShot({ target, duo }: { target?: SendTarget; duo?: DuoCamera }) {
+  const router = useRouter();
   const [photos, setPhotos] = useState<Record<Slot, string | null>>({
     big: null,
     small: null,
@@ -278,9 +294,10 @@ export default function DualShot() {
 
   // 다음에 찍을 카메라. 고르기 전에는 첫 사진 후면, 두 번째 사진 전면이다.
   const [facingPick, setFacingPick] = useState<"user" | "environment" | null>(null);
-  const facing: "user" | "environment" = isMobile
-    ? (facingPick ?? (slot === "big" ? "environment" : "user"))
-    : "user";
+  const facing: "user" | "environment" =
+    isMobile && !duo // 같이 찍기는 전면 카메라만 쓴다(셀카)
+      ? (facingPick ?? (slot === "big" ? "environment" : "user"))
+      : "user";
 
   function toggleFacing() {
     setAuto(null);
@@ -451,13 +468,27 @@ export default function DualShot() {
     shoot();
   }
 
-  function shoot() {
+  function shoot(): boolean {
     const video = videoRef.current;
-    if (!video || !video.videoWidth) return;
+    if (!video || !video.videoWidth) return false;
     const canvas = document.createElement("canvas");
     // 디지털 줌(렌즈 방식의 1배 이상)은 미리보기와 똑같이 가운데를 확대한 부분만 찍는다.
     const sw = video.videoWidth / digital;
     const sh = video.videoHeight / digital;
+    if (duo) {
+      // 같이 찍기: 미리보기에 보이는 3:4 영역만, 미리보기처럼 좌우를 뒤집어 저장한다.
+      // 그래야 가이드에서 손을 뻗은 쪽이 확인·합성 결과에서도 같은 쪽이다.
+      const cw = Math.min(sw, (sh * 3) / 4);
+      const ch = (cw * 4) / 3;
+      canvas.width = Math.round(cw);
+      canvas.height = Math.round(ch);
+      const ctx = canvas.getContext("2d");
+      ctx?.translate(canvas.width, 0);
+      ctx?.scale(-1, 1);
+      ctx?.drawImage(video, (video.videoWidth - cw) / 2, (video.videoHeight - ch) / 2, cw, ch, 0, 0, canvas.width, canvas.height);
+      duo.onShot(canvas.toDataURL("image/jpeg", 0.92)); // 내 한 컷만 찍는다(다른 쪽은 친구의 것이다).
+      return true;
+    }
     canvas.width = sw;
     canvas.height = sh;
     canvas
@@ -473,6 +504,7 @@ export default function DualShot() {
     // 직접 누른 촬영이면 진행 중이던 자동 촬영은 취소한다. 모바일에서 첫 사진을 찍으면(전면이든 후면이든)
     // 두 번째 사진은 반대쪽 카메라로 3초 뒤 자동으로 찍힌다. 마음에 안 들면 첫 사진만 다시 찍을 수 있다.
     setAuto(isMobile && !photos[other] ? { slot: other, left: 3 } : null);
+    return true;
   }
 
   // 자동 촬영은 항상 최신 capture를 불러야 해서 ref에 담아 둔다.
@@ -480,6 +512,11 @@ export default function DualShot() {
   useEffect(() => {
     captureRef.current = capture;
   });
+  // 같이 찍기: 카메라를 쓸 수 없게 되면 상대에게 알린다.
+  const reportCamera = duo?.onCameraState;
+  useEffect(() => {
+    if (cameraErr) reportCamera?.(cameraErr.denied ? "denied" : "off");
+  }, [cameraErr, reportCamera]);
 
   useEffect(() => {
     if (!auto) return;
@@ -1219,6 +1256,11 @@ export default function DualShot() {
         </defs>
       </svg>
       {screenFlash && <div className="fixed inset-0 z-50 bg-white" aria-hidden="true" />}
+      {target && !editing && (
+        <p role="status" className="text-center text-sm font-bold">
+          {target.error ?? (target.person ? `${displayName(target.person)}에게 보낼 사진` : "받는 사람 확인 중...")}
+        </p>
+      )}
       {!bothTaken && (
         <div className="-mx-4 -my-6 flex h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] flex-col [container-type:size]">
           {/* 머리글: 로고 + 지금 몇 번째 사진인지. 남는 높이는 이 칸이 가져가고, 내용은 아래 선에 붙인다. */}
@@ -1226,12 +1268,16 @@ export default function DualShot() {
             <h1 className="-mb-1 ml-0.5">
               <Logo />
             </h1>
+            {duo ? (
+              duo.header
+            ) : (
             <p className="flex items-baseline gap-1.5" aria-live="polite">
               <span className="text-[28px] leading-none" style={{ fontFamily: "var(--font-anton), sans-serif" }}>
                 {slot === "big" ? 1 : 2}/2
               </span>
               <span className="text-xs font-bold">{facing === "environment" ? "후면" : "전면"} 촬영</span>
             </p>
+            )}
           </div>
           <div
             className="relative mx-auto w-auto flex-none overflow-hidden border-y bg-black"
@@ -1278,6 +1324,7 @@ export default function DualShot() {
               </button>
             )}
             <video
+              onPlaying={() => duo?.onCameraState("ok")}
               ref={videoRef}
               autoPlay
               playsInline
@@ -1297,6 +1344,7 @@ export default function DualShot() {
                 }}
               />
             )}
+            {duo?.overlay}
             <button
               type="button"
               onClick={toggleGuide}
@@ -1334,7 +1382,7 @@ export default function DualShot() {
           {/* 조작 줄: 전환 · 셔터 · 다음(또는 첫) 사진 칸 */}
           <div className="grid h-[120px] grid-cols-[1fr_auto_1fr] items-center px-6">
             <div className="flex flex-col items-center gap-1.5 justify-self-start">
-              {isMobile ? (
+              {isMobile && !duo ? (
                 <>
                   <button
                     onClick={toggleFacing}
@@ -1350,11 +1398,11 @@ export default function DualShot() {
                 </>
               ) : null}
             </div>
-            <button onClick={capture} aria-label={`${SHOT_LABEL[slot]} 사진 촬영`} className="flex h-[88px] w-[88px] items-center justify-center rounded-full border-[3px] p-[5px]">
+            <button onClick={capture} aria-label={duo ? "내 사진 촬영" : `${SHOT_LABEL[slot]} 사진 촬영`} className="flex h-[88px] w-[88px] items-center justify-center rounded-full border-[3px] p-[5px]">
               <span className="h-full w-full rounded-full bg-foreground" />
             </button>
             <div className="flex flex-col items-center gap-1.5 justify-self-end">
-              {slot === "small" && photos.big ? (
+              {duo ? duo.footer : slot === "small" && photos.big ? (
                 <>
                   <button onClick={() => retake("big")} aria-label="첫 번째 다시 찍기" className="h-[52px] w-[40px] overflow-hidden rounded-md border">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1473,7 +1521,7 @@ export default function DualShot() {
                     disabled={preparingPost}
                     className="h-11 bg-foreground px-6 text-base font-extrabold text-background disabled:opacity-50"
                   >
-                    {preparingPost ? "…" : "게시"}
+                    {preparingPost ? "…" : target ? "다음" : "게시"}
                   </button>
                 </div>
               ) : (
@@ -2103,7 +2151,21 @@ export default function DualShot() {
           )}
         </div>
       )}
-      {editing && postBlob && <PostScreen blob={postBlob} onBack={() => setPostBlob(null)} />}
+      {editing && postBlob && !target && <PostScreen blob={postBlob} onBack={() => setPostBlob(null)} />}
+      {editing && postBlob && target && (
+        <SendScreen
+          blob={postBlob}
+          target={target}
+          onBack={() => setPostBlob(null)}
+          onSent={() => {
+            // 보낸 뒤에는 촬영 화면을 비우고 그 친구의 대화로 돌아간다.
+            setPostBlob(null);
+            retake("big");
+            retake("small");
+            router.replace(`/exchange/${target.friendId}`);
+          }}
+        />
+      )}
     </section>
   );
 }

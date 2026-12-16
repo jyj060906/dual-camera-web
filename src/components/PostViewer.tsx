@@ -11,8 +11,10 @@ import PostMenu from "./PostMenu";
 import { useMounted } from "@/lib/useMounted";
 
 function HeartIcon({ filled }: { filled: boolean }) {
+  // 누른 하트만 빨강(#E65045)이다.
+  const color = filled ? "#E65045" : "currentColor";
   return (
-    <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true" fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+    <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true" fill={filled ? color : "none"} stroke={color} strokeWidth="1.6" strokeLinejoin="round">
       <path d="M12 20.5C5 15.3 3 12 3 8.8 3 6.2 5 4.5 7.3 4.5c1.9 0 3.7 1.1 4.7 2.9 1-1.8 2.8-2.9 4.7-2.9C19 4.5 21 6.2 21 8.8c0 3.2-2 6.5-9 11.7Z" />
     </svg>
   );
@@ -209,7 +211,7 @@ export default function PostViewer({
                 loading={inline ? (i < 2 ? "eager" : "lazy") : Math.abs(posts.findIndex((x) => x.id === startId) - i) <= 2 ? "eager" : "lazy"}
                 // 홈 피드는 사진 전체를 자르거나 늘리지 않고 폭에 맞춰 보여 준다(높이는 사진 비율을 따른다).
                 // 팝업 뷰어는 3:4 칸에 맞춘다.
-                className={inline ? "block h-auto w-full bg-soft" : "aspect-[3/4] w-full bg-soft object-cover"}
+                className={inline ? "block h-auto w-full bg-soft" : "aspect-[3/4] w-full bg-soft object-contain"}
               />
               {!inline && (
                 <div className="flex h-[55px] items-center justify-between px-4">

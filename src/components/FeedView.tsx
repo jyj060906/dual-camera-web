@@ -17,7 +17,7 @@ const GRAY = "var(--gray-text)";
 
 type ViewMode = "calendar" | "grid";
 const VIEW_MODES: { id: ViewMode; label: string }[] = [
-  { id: "grid", label: "게시물" },
+  { id: "grid", label: "사진" },
   { id: "calendar", label: "달력" },
 ];
 

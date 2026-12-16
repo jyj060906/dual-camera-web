@@ -53,6 +53,11 @@ async function peopleByIds(ids: string[]): Promise<Map<string, Person>> {
   return new Map((must(res) as Person[]).map((p) => [p.id, p]));
 }
 
+export async function getPerson(id: string): Promise<Person | null> {
+  const res = await getSupabase().from("profiles").select(PERSON_COLUMNS).eq("id", id).maybeSingle();
+  return must(res) as Person | null;
+}
+
 export async function getFriendship(me: string, other: string): Promise<Friendship | null> {
   const res = await getSupabase()
     .from("friendships")
