@@ -266,7 +266,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
   // 구름 사진: 사진을 고르는 중(새 구름이면 "new", 교체면 구름 id), 안쪽 사진 위치를 조정 중인 구름
   const [picking, setPicking] = useState<"new" | number | null>(null);
   const [adjustingCloud, setAdjustingCloud] = useState<number | null>(null);
-  const [cutting, setCutting] = useState(false); // 누끼 만들기 창
+  const [cutting, setCutting] = useState(false); // 사진 추가하기 창
   // 사진 비율 변형(자유 조절)과 위 여백. 사진 층에만 적용되고 글자·스티커는 그대로다.
   const [stretch, setStretch] = useState<Record<Slot, Stretch>>({ big: NO_STRETCH, small: NO_STRETCH });
   const [freeSize, setFreeSize] = useState(false);
@@ -2359,7 +2359,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
           {tab === "sticker" && (
             <div className="flex flex-col gap-3 text-sm">
               <button type="button" onClick={() => setCutting(true)} className="h-11 flex-none rounded-full bg-foreground font-bold text-background">
-                누끼 만들기
+                사진 추가하기
               </button>
               <div role="tablist" aria-label="스티커 종류" className="flex gap-2">
                 {(

@@ -228,7 +228,7 @@ export const CATALOG: Record<StickerKind, { art: string; label: string }[]> = {
 
 export const isCloud = (art: string) => art === "cloud";
 export const kindOf = (art: string): StickerKind => (isCream(art) ? "cream" : isFace(art) ? "face" : art in ITEMS ? "item" : art in PIXELS ? "pixel" : art in SHAPES ? "shape" : "frame");
-export const labelOf = (art: string) => art === "cutout" ? "누끼 스티커" : CATALOG[kindOf(art)].find((x) => x.art === art)?.label ?? "장식";
+export const labelOf = (art: string) => art === "cutout" ? "추가한 사진" : CATALOG[kindOf(art)].find((x) => x.art === art)?.label ?? "장식";
 
 // aspect는 사진의 너비/높이(프레임 장식만 쓴다).
 export function artOf(art: string, color: string, aspect: number): Art {

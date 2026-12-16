@@ -108,10 +108,10 @@ export default function CutoutMaker({ onAdd, onClose }: { onAdd: (c: Cutout) => 
   if (refining && img && result) return <CutoutRefine img={img} alpha={result.alpha} onBack={() => setRefining(false)} onAdd={onAdd} />;
 
   return (
-    <div role="dialog" aria-label="누끼 만들기" className="fixed inset-0 z-40 overflow-y-auto bg-background px-4 pb-8">
+    <div role="dialog" aria-label="사진 추가하기" className="fixed inset-0 z-40 overflow-y-auto bg-background px-4 pb-8">
       <div className="mx-auto max-w-md">
         <div className="flex h-16 items-center justify-between">
-          <h2 className="text-lg font-extrabold">누끼 만들기</h2>
+          <h2 className="text-lg font-extrabold">사진 추가하기</h2>
           <button type="button" onClick={onClose} className="h-11 px-3 font-bold">
             닫기
           </button>
