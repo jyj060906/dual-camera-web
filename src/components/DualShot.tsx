@@ -8,7 +8,7 @@ import StickerArt from "./StickerArt";
 import FisheyeLayer from "./FisheyeLayer";
 import { NO_FISHEYE, type Fisheye } from "@/lib/fisheye";
 import DrawLayer, { NO_ZOOM, ZOOM_MAX, type Zoom } from "./DrawLayer";
-import { DEFAULT_ERASER, DEFAULT_PENS, PENS, PEN_COLORS, type PenKind, type PenSetting, type Stroke } from "@/lib/drawing";
+import { DEFAULT_ERASER, DEFAULT_PENS, DEFAULT_SOFTEN, PENS, PEN_COLORS, type PenKind, type PenSetting, type Stroke } from "@/lib/drawing";
 import SendScreen from "./SendScreen";
 import type { SendTarget } from "./ShootRoute";
 import { displayName } from "./Avatar";
@@ -273,7 +273,8 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
   const [space, setSpace] = useState(0);
   // 그리기: 획 목록(되돌린 획은 redo에), 펜마다 따로 둔 설정, 그리는 동안의 화면 확대
   const [drawing, setDrawing] = useState<{ strokes: Stroke[]; redo: Stroke[] }>({ strokes: [], redo: [] });
-  const [pen, setPen] = useState<PenKind | "eraser">("ballpoint");
+  const [pen, setPen] = useState<PenKind | "eraser" | "soften">("ballpoint");
+  const [soften, setSoften] = useState(DEFAULT_SOFTEN);
   const [pens, setPens] = useState<Record<PenKind, PenSetting>>(DEFAULT_PENS);
   const [eraser, setEraser] = useState(DEFAULT_ERASER);
   const [zoomView, setZoomView] = useState<Zoom>(NO_ZOOM);
@@ -1451,7 +1452,8 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
   const drawingOn = tab === "draw";
   const view = drawingOn ? zoomView : NO_ZOOM; // 확대는 그리는 동안에만
   const newStroke = (): Omit<Stroke, "points"> => {
-    const set = pen === "eraser" ? { color: "#000000", width: eraser, opacity: 100 } : pens[pen];
+    const set =
+      pen === "eraser" ? { color: "#000000", width: eraser, opacity: 100 } : pen === "soften" ? { color: "#000000", width: soften.width, opacity: soften.strength } : pens[pen];
     return { kind: pen, color: set.color, width: set.width / 1080, opacity: set.opacity / 100, seed: Math.floor(Math.random() * 1e9) };
   };
   const showHandles = editing && editingText === null && selectedSticker === null && !drawingOn;
@@ -2276,21 +2278,21 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
           <div className="min-h-0 flex-1 overflow-y-auto border-t px-4 py-3">
           {tab === "draw" && (
             <div className="flex flex-col gap-2 text-sm">
-              <div role="radiogroup" aria-label="펜 종류" className="flex gap-1.5">
-                {[...PENS, { id: "eraser" as const, label: "지우개" }].map((x) => (
+              <div role="radiogroup" aria-label="펜 종류" className="grid grid-cols-4 gap-1.5">
+                {[...PENS, { id: "eraser" as const, label: "지우개" }, { id: "soften" as const, label: "가장자리 부드럽게" }].map((x) => (
                   <button
                     key={x.id}
                     type="button"
                     role="radio"
                     aria-checked={pen === x.id}
                     onClick={() => setPen(x.id)}
-                    className={`h-11 flex-1 whitespace-nowrap rounded-full border text-[13px] font-bold ${pen === x.id ? "bg-foreground text-background" : ""}`}
+                    className={`h-11 whitespace-nowrap rounded-full border text-[13px] font-bold ${x.id === "soften" ? "col-span-3" : ""} ${pen === x.id ? "bg-foreground text-background" : ""}`}
                   >
                     {x.label}
                   </button>
                 ))}
               </div>
-              {pen !== "eraser" && (
+              {pen !== "eraser" && pen !== "soften" && (
                 <div role="group" aria-label="펜 색" className="hscroll flex flex-none gap-2 py-1">
                   {PEN_COLORS.map((c) => (
                     <button
@@ -2309,20 +2311,27 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                   </label>
                 </div>
               )}
-              <label className="flex min-h-10 items-center gap-3">
-                <span className="w-14 flex-none">굵기</span>
-                <input
-                  type="range"
-                  min={2}
-                  max={120}
-                  value={pen === "eraser" ? eraser : pens[pen].width}
-                  onChange={(e) => (pen === "eraser" ? setEraser(Number(e.target.value)) : setPens((all) => ({ ...all, [pen]: { ...all[pen], width: Number(e.target.value) } })))}
-                  aria-label="굵기"
-                  className="min-w-0 flex-1"
-                />
-                <span data-value="width" className="w-12 flex-none text-right tabular-nums">{pen === "eraser" ? eraser : pens[pen].width}</span>
-              </label>
-              {pen !== "eraser" && (
+              {(() => {
+                const width = pen === "eraser" ? eraser : pen === "soften" ? soften.width : pens[pen].width;
+                const setWidth = (v: number) =>
+                  pen === "eraser" ? setEraser(v) : pen === "soften" ? setSoften((x) => ({ ...x, width: v })) : setPens((all) => ({ ...all, [pen]: { ...all[pen], width: v } }));
+                const label = pen === "soften" ? "브러시 크기" : "굵기";
+                return (
+                  <label className="flex min-h-10 items-center gap-3">
+                    <span className="w-14 flex-none">{label}</span>
+                    <input type="range" min={pen === "soften" ? 20 : 2} max={pen === "soften" ? 200 : 120} value={width} onChange={(e) => setWidth(Number(e.target.value))} aria-label={label} className="min-w-0 flex-1" />
+                    <span data-value="width" className="w-12 flex-none text-right tabular-nums">{width}</span>
+                  </label>
+                );
+              })()}
+              {pen === "soften" && (
+                <label className="flex min-h-10 items-center gap-3">
+                  <span className="w-14 flex-none">강도</span>
+                  <input type="range" min={10} max={100} value={soften.strength} onChange={(e) => setSoften((x) => ({ ...x, strength: Number(e.target.value) }))} aria-label="강도" className="min-w-0 flex-1" />
+                  <span data-value="strength" className="w-12 flex-none text-right tabular-nums">{soften.strength}%</span>
+                </label>
+              )}
+              {pen !== "eraser" && pen !== "soften" && (
                 <label className="flex min-h-10 items-center gap-3">
                   <span className="w-14 flex-none">불투명도</span>
                   <input type="range" min={10} max={100} value={pens[pen].opacity} onChange={(e) => setPens((all) => ({ ...all, [pen]: { ...all[pen], opacity: Number(e.target.value) } }))} aria-label="불투명도" className="min-w-0 flex-1" />

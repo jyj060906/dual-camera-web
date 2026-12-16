@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { addStroke, renderStrokes, type Stroke } from "@/lib/drawing";
+import { addStroke, applySoften, blurredCopy, renderStrokes, type Stroke } from "@/lib/drawing";
 
 export type Zoom = { scale: number; x: number; y: number }; // 편집 화면만 확대·이동한다(저장에는 영향 없음)
 export const NO_ZOOM: Zoom = { scale: 1, x: 0, y: 0 };
@@ -49,6 +49,8 @@ export default function DrawLayer({
   // 지금까지 그린 획이 담긴 판과 그 획 목록
   const drawn = useRef<Stroke[]>([]);
   const frame = useRef(0);
+  // 문지르는 동안 쓸 흐린 판(한 번의 조작마다 한 번만 만든다)
+  const blurred = useRef<{ stroke: Stroke; image: HTMLCanvasElement } | null>(null);
 
   // 화면 = 완성된 획 판 + 지금 긋는 획. 화면을 새로 그리는 때에 한 번만 한다.
   const paintNow = () => {
@@ -59,7 +61,14 @@ export default function DrawLayer({
     const ctx = canvas.getContext("2d")!;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(base, 0, 0);
-    if (current.current) addStroke(ctx, current.current);
+    const s = current.current;
+    if (!s) return;
+    if (s.kind !== "soften") {
+      addStroke(ctx, s);
+      return;
+    }
+    if (blurred.current?.stroke !== s) blurred.current = { stroke: s, image: blurredCopy(base, s) };
+    applySoften(ctx, s, blurred.current.image);
   };
   const show = () => {
     if (!frame.current) frame.current = requestAnimationFrame(paintNow);
@@ -144,6 +153,7 @@ export default function DrawLayer({
     pinched.current = false;
     const s = current.current;
     current.current = null;
+    blurred.current = null;
     if (s && !cancelled) onStroke(s);
     else show();
   }
