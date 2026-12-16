@@ -5,6 +5,10 @@ import { TextureLayers, type TextureId } from "./textures";
 import { AdjustIcon, CropIcon, FilterIcon, FrameIcon, ResizeIcon, StickerIcon, TextIcon } from "./icons";
 import PostScreen from "./PostScreen";
 import StickerArt from "./StickerArt";
+import SendScreen from "./SendScreen";
+import type { SendTarget } from "./ShootRoute";
+import { displayName } from "./Avatar";
+import { useRouter } from "next/navigation";
 import CloudArt from "./CloudArt";
 import PhotoPicker from "./PhotoPicker";
 import { CLOUD_W, CLOUD_ZOOM_MAX, moveCloudPhoto } from "@/lib/cloud";
@@ -214,10 +218,16 @@ export type HalfCamera = {
 export type Decorate = {
   src: string; // data URL
   ratio: number; // 너비/높이
+  takenAt: string | null; // 원본의 촬영 시각(게시물이 이어받는다)
   onBack: () => void;
+  onPosted: () => void;
 };
 
-export default function DualShot({ half, decorate }: { half?: HalfCamera; decorate?: Decorate }) {
+// target이 있으면 친구에게 보낼 사진을 찍는다. 촬영·편집은 같고, 마지막 단계만 "게시" 대신 "보내기"다.
+
+export default function DualShot({ half, decorate, target }: { half?: HalfCamera; decorate?: Decorate; target?: SendTarget }) {
+  const router = useRouter();
+  const [shotAt, setShotAt] = useState<string | null>(null); // 첫 번째 사진을 찍은 시각
   const [photos, setPhotos] = useState<Record<Slot, string | null>>({
     big: decorate?.src ?? null,
     small: null,
@@ -509,6 +519,7 @@ export default function DualShot({ half, decorate }: { half?: HalfCamera; decora
       ?.drawImage(video, (video.videoWidth - sw) / 2, (video.videoHeight - sh) / 2, sw, sh, 0, 0, sw, sh);
     const url = canvas.toDataURL("image/jpeg", 0.92);
     setPhotos((p) => ({ ...p, [slot]: url }));
+    if (slot === "big") setShotAt(new Date().toISOString());
     setFacings((f) => ({ ...f, [slot]: facing }));
     setRatio((r) => ({ ...r, [slot]: sw / sh }));
     const other: Slot = slot === "big" ? "small" : "big";
@@ -1428,6 +1439,11 @@ export default function DualShot({ half, decorate }: { half?: HalfCamera; decora
         </defs>
       </svg>
       {screenFlash && <div className="fixed inset-0 z-50 bg-white" aria-hidden="true" />}
+      {target && !editing && (
+        <p role="status" className="text-center text-sm font-bold">
+          {target.error ?? (target.person ? `${displayName(target.person)}에게 보낼 사진` : "받는 사람 확인 중...")}
+        </p>
+      )}
       {!bothTaken && !decorate && (
         <div className="-mx-4 -my-6 flex h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] flex-col [container-type:size]">
           {/* 머리글: 로고 + 지금 몇 번째 사진인지. 남는 높이는 이 칸이 가져가고, 내용은 아래 선에 붙인다. */}
@@ -1691,7 +1707,7 @@ export default function DualShot({ half, decorate }: { half?: HalfCamera; decora
                     disabled={preparingPost}
                     className="h-11 bg-foreground px-6 text-base font-extrabold text-background disabled:opacity-50"
                   >
-                    {preparingPost ? "…" : "게시"}
+                    {preparingPost ? "…" : target ? "다음" : "게시"}
                   </button>
                 </div>
               ) : (
@@ -2533,7 +2549,23 @@ export default function DualShot({ half, decorate }: { half?: HalfCamera; decora
           </div>
         </div>
       )}
-      {editing && postBlob && <PostScreen blob={postBlob} onBack={() => setPostBlob(null)} />}
+      {editing && postBlob && !target && (
+        <PostScreen blob={postBlob} takenAt={decorate ? decorate.takenAt : shotAt} onBack={() => setPostBlob(null)} onPosted={decorate?.onPosted} />
+      )}
+      {editing && postBlob && target && (
+        <SendScreen
+          blob={postBlob}
+          target={target}
+          onBack={() => setPostBlob(null)}
+          onSent={() => {
+            // 보낸 뒤에는 촬영 화면을 비우고 그 친구의 대화로 돌아간다.
+            setPostBlob(null);
+            retake("big");
+            retake("small");
+            router.replace(`/exchange/chat/${target.friendId}`);
+          }}
+        />
+      )}
     </section>
   );
 }

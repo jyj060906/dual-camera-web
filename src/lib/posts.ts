@@ -35,6 +35,7 @@ export type Post = {
   caption: string;
   visibility: Visibility;
   created_at: string;
+  takenAt: string | null; // 사진을 찍은 시각. 예전 게시물은 없다(저장일로 대신한다).
   imagePath: string; // 저장소 안의 파일 경로(게시물을 지울 때 파일도 함께 지운다)
   authorId: string;
   imageUrl: string; // 잠깐 쓰는 서명된 주소(게시물 이미지는 비공개 저장소에 있다)
@@ -55,6 +56,7 @@ type Row = {
   caption: string;
   visibility: string;
   created_at: string;
+  taken_at?: string | null;
   image_path: string;
   author?: string;
   profile?: unknown;
@@ -77,6 +79,7 @@ async function toPosts(rows: Row[]): Promise<Post[]> {
       caption: r.caption,
       visibility: r.visibility as Visibility,
       created_at: r.created_at,
+      takenAt: r.taken_at ?? null,
       imagePath: r.image_path,
       authorId: r.author ?? "",
       imageUrl: urlByPath.get(r.image_path) ?? "",
@@ -85,34 +88,33 @@ async function toPosts(rows: Row[]): Promise<Post[]> {
   });
 }
 
+const COLUMNS = "id, caption, visibility, created_at, image_path, author, profile:profiles!posts_author_fkey(username, nickname, avatar_url)";
+
+// 촬영 시각 칸(taken_at)은 migrations/2026-12-16-post-taken-at.sql을 실행해야 생긴다. 실행 전에는 그 칸 없이 읽는다.
+async function readPosts(run: (columns: string) => PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>): Promise<Row[]> {
+  let res = await run(`taken_at, ${COLUMNS}`);
+  if (res.error && (res.error.code === "42703" || /taken_at/.test(res.error.message))) res = await run(COLUMNS);
+  return must(res) as Row[];
+}
+
 // authorId 사용자의 게시물을 그 사람이 정한 순서대로 가져온다. 새 글은 맨 앞이다(기본 정렬은 확정 전의 임시 값).
 // 반드시 author로 걸러야 한다: 다른 사람의 공개 게시물도 읽을 수 있게 되었기 때문에, 걸러내지 않으면 내 피드에 섞인다.
 // 내 프로필이면 내 게시물 전부, 다른 사람이면 DB 규칙에 따라 볼 수 있는 것만 온다.
 export async function listPostsBy(authorId: string): Promise<Post[]> {
-  const rows = must(
-    await getSupabase()
-      .from("posts")
-      .select("id, caption, visibility, created_at, image_path, author, profile:profiles!posts_author_fkey(username, nickname, avatar_url)")
-      .eq("author", authorId)
-      .order("sort_order", { ascending: true })
-      .order("created_at", { ascending: false }),
+  const rows = await readPosts((columns) =>
+    getSupabase().from("posts").select(columns).eq("author", authorId).order("sort_order", { ascending: true }).order("created_at", { ascending: false }),
   );
-  return toPosts(rows as Row[]);
+  return toPosts(rows);
 }
 
 // 홈 피드: 내가 볼 수 있는 게시물을 최신순으로 가져온다. 게시물을 올리지 않아도 볼 수 있다.
 // 누구 글이 보이는지는 DB 규칙이 정한다: 내 글, 친구의 글(전체 공개·친구만), 친구가 아닌 사람의 전체 공개 글.
 // "나만 보기" 글은 내 프로필에서만 보이므로 홈에서는 뺀다.
 export async function listHomeFeed(limit = 60): Promise<Post[]> {
-  const rows = must(
-    await getSupabase()
-      .from("posts")
-      .select("id, caption, visibility, created_at, image_path, author, profile:profiles!posts_author_fkey(username, nickname, avatar_url)")
-      .neq("visibility", "private")
-      .order("created_at", { ascending: false })
-      .limit(limit),
+  const rows = await readPosts((columns) =>
+    getSupabase().from("posts").select(columns).neq("visibility", "private").order("created_at", { ascending: false }).limit(limit),
   );
-  return toPosts(rows as Row[]);
+  return toPosts(rows);
 }
 
 export async function createPost(
@@ -120,14 +122,16 @@ export async function createPost(
   image: Blob,
   caption: string,
   visibility: Visibility,
+  takenAt?: string | null,
 ): Promise<void> {
   const sb = getSupabase();
   const path = `${userId}/${crypto.randomUUID()}.jpg`;
   const up = await sb.storage.from("posts").upload(path, image, { contentType: "image/jpeg" });
   if (up.error) throw new Error(up.error.message);
-  const ins = await sb
-    .from("posts")
-    .insert({ author: userId, image_path: path, caption: clampCaption(caption).trim(), visibility });
+  const row: { author: string; image_path: string; caption: string; visibility: Visibility; taken_at?: string } = { author: userId, image_path: path, caption: clampCaption(caption).trim(), visibility };
+  let ins = await sb.from("posts").insert(takenAt ? { ...row, taken_at: takenAt } : row);
+  // 촬영 시각 칸이 아직 없는 DB에서는 그 값 없이 게시한다.
+  if (ins.error && takenAt && /taken_at/.test(ins.error.message)) ins = await sb.from("posts").insert(row);
   if (ins.error) {
     // 게시물 행이 없으면 이미지는 쓸 곳이 없어서 정리해 둔다(실패해도 무시).
     await sb.storage.from("posts").remove([path]).catch(() => undefined);

@@ -5,10 +5,10 @@ import { useAuth } from "@/lib/auth";
 import FriendFeed from "./FriendFeed";
 import { ReplyPhotoIcon, StickerIcon, UsersIcon } from "./icons";
 import Logo from "./Logo";
-import { useNewHalves } from "./useNewHalves";
 import { useRequestCount } from "./useRequestCount";
+import { useUnreadPhotos } from "./useUnreadPhotos";
 
-export const ALERT_RED = "#E65045"; // 새 반쪽 사진 알림 점과 눌린 하트에만 쓴다.
+export const ALERT_RED = "#E65045"; // 새 사진 알림 점과 눌린 하트에만 쓴다.
 const COVER = "/home-cover.jpg";
 
 // 홈: 로고·친구, 촬영 커버, 꾸미기·주고받기, 그 아래로 친구들의 게시물(feed).
@@ -16,7 +16,7 @@ export default function HomeView() {
   const { user } = useAuth();
   const userId = user?.id ?? null;
   const requests = useRequestCount(userId);
-  const newHalves = useNewHalves(userId);
+  const unread = useUnreadPhotos(userId);
 
   return (
     <div className="mx-auto flex w-full max-w-md flex-1 flex-col pb-4">
@@ -48,10 +48,10 @@ export default function HomeView() {
             <StickerIcon className="h-6 w-6" />
             꾸미기
           </Link>
-          <Link href="/exchange" aria-label={newHalves > 0 ? `주고받기, 새 반쪽 사진 ${newHalves}장` : "주고받기"} className="relative flex h-12 items-center justify-center gap-2 rounded-full border text-sm font-bold">
+          <Link href="/exchange" aria-label={unread > 0 ? `주고받기, 새 사진 ${unread}장` : "주고받기"} className="relative flex h-12 items-center justify-center gap-2 rounded-full border text-sm font-bold">
             <ReplyPhotoIcon className="h-6 w-6" />
             주고받기
-            {newHalves > 0 && <span aria-hidden data-dot="half" className="absolute right-4 top-2.5 h-2.5 w-2.5 rounded-full" style={{ background: ALERT_RED }} />}
+            {unread > 0 && <span aria-hidden data-dot="new" className="absolute right-4 top-2.5 h-2.5 w-2.5 rounded-full" style={{ background: ALERT_RED }} />}
           </Link>
         </div>
       </div>

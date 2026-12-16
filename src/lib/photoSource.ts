@@ -1,5 +1,7 @@
 // 꾸미기에 쓸 사진(내 게시물·기기 앨범)을 화면과 canvas에서 같이 쓸 수 있는 data URL로 만든다.
-export type PickedPhoto = { src: string; ratio: number };
+import { exifTakenAt } from "./exif";
+
+export type PickedPhoto = { src: string; ratio: number; takenAt: string | null };
 
 const MAX_SIDE = 1600;
 
@@ -21,14 +23,15 @@ export async function photoFromBlob(blob: Blob): Promise<PickedPhoto> {
     ctx.fillStyle = "white";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    return { src: canvas.toDataURL("image/jpeg", 0.92), ratio: canvas.width / canvas.height };
+    return { src: canvas.toDataURL("image/jpeg", 0.92), ratio: canvas.width / canvas.height, takenAt: await exifTakenAt(blob) };
   } finally {
     URL.revokeObjectURL(url);
   }
 }
 
-export async function photoFromUrl(url: string): Promise<PickedPhoto> {
+// takenAt: 내 게시물에서 고르면 그 게시물의 촬영 시각(없으면 저장일)을 이어받는다.
+export async function photoFromUrl(url: string, takenAt: string): Promise<PickedPhoto> {
   const res = await fetch(url);
   if (!res.ok) throw new Error("사진을 불러오지 못했어요.");
-  return photoFromBlob(await res.blob());
+  return { ...(await photoFromBlob(await res.blob())), takenAt };
 }
