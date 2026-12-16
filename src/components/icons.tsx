@@ -1,13 +1,15 @@
-// 탭에 쓰는 단순한 선 아이콘. 색은 글자색(currentColor)을 따른다.
+// 탭에 쓰는 단순한 선 아이콘(24×24 기준, 선 1.75). 색은 글자색(currentColor)을 따른다. 크기는 className으로 정한다(기본 24px).
 type IconProps = { className?: string };
 
 function Svg({ className, children }: IconProps & { children: React.ReactNode }) {
   return (
     <svg
+      width={24}
+      height={24}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.8}
+      strokeWidth={1.75}
       strokeLinecap="round"
       strokeLinejoin="round"
       className={className}
@@ -88,5 +90,67 @@ export const ResizeIcon = ({ className }: IconProps) => (
 export const CropIcon = ({ className }: IconProps) => (
   <Svg className={className}>
     <path d="M7 3v14h14M3 7h14v14" />
+  </Svg>
+);
+
+type TabIconProps = IconProps & { filled?: boolean };
+
+// 홈(집). 선택되면 채운다.
+export const HomeIcon = ({ className, filled }: TabIconProps) => (
+  <Svg className={className}>
+    <path d="M4 10.5 12 4l8 6.5V20h-5v-6h-6v6H4z" fill={filled ? "currentColor" : "none"} />
+  </Svg>
+);
+
+// 촬영·친구 사진(겹친 프레임 두 개)
+export const FramesIcon = ({ className, filled }: TabIconProps) => (
+  <Svg className={className}>
+    <path d="M7.5 7.5V5.5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2" />
+    <rect x="3.5" y="7.5" width="13" height="13" rx="2" fill={filled ? "currentColor" : "none"} />
+  </Svg>
+);
+
+// feed(네 칸 격자)
+export const GridIcon = ({ className, filled }: TabIconProps) => (
+  <Svg className={className}>
+    {[
+      [4, 4],
+      [13.5, 4],
+      [4, 13.5],
+      [13.5, 13.5],
+    ].map(([x, y]) => (
+      <rect key={`${x}-${y}`} x={x} y={y} width="6.5" height="6.5" rx="1.5" fill={filled ? "currentColor" : "none"} />
+    ))}
+  </Svg>
+);
+
+// 사진 답장(사진 프레임 + 돌아가는 화살표)
+export const ReplyPhotoIcon = ({ className }: IconProps) => (
+  <Svg className={className}>
+    <path d="M12 16H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v4" />
+    <path d="m3 13 4-4 4 4 2.5-2.5 2 2" />
+    <path d="M20.5 14.5a3.5 3.5 0 0 1-3.5 4h-3m0 0 2.2-2.2M14 18.5l2.2 2.2" />
+  </Svg>
+);
+
+export const ChevronRightIcon = ({ className }: IconProps) => (
+  <Svg className={className}>
+    <path d="m9 5 7 7-7 7" />
+  </Svg>
+);
+
+export const ChevronLeftIcon = ({ className }: IconProps) => (
+  <Svg className={className}>
+    <path d="m15 5-7 7 7 7" />
+  </Svg>
+);
+
+// 같이 찍기(겹친 프레임 두 개 + 사람)
+export const DuoIcon = ({ className }: IconProps) => (
+  <Svg className={className}>
+    <path d="M7.5 7V5.5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H17" />
+    <rect x="3.5" y="7" width="13.5" height="13.5" rx="2" />
+    <circle cx="10.25" cy="12" r="2" />
+    <path d="M7 18.2c.5-1.7 1.7-2.6 3.25-2.6s2.75.9 3.25 2.6" />
   </Svg>
 );

@@ -9,6 +9,15 @@
 2. **SQL Editor**에 [`schema.sql`](schema.sql) 내용을 붙여 넣고 실행합니다. (여러 번 실행해도 안전합니다.)
    테이블(프로필·친구·팔로우), 접근 규칙(RLS), 프로필 사진 저장소가 한 번에 만들어집니다.
 
+### 친구끼리 사진 주고받기 (이미 쓰던 DB라면 꼭 실행)
+
+`schema.sql`을 예전에 실행해 둔 프로젝트는 **SQL Editor**에서 [`migrations/2026-12-16-photo-messages.sql`](migrations/2026-12-16-photo-messages.sql)을 한 번 실행하세요.
+`photo_messages` 테이블, 비공개 저장소 `exchange`, 접근 규칙(보낸 사람·받은 사람이면서 서로 친구일 때만)이 만들어집니다. 실행하기 전에는 "주고받기"에 안내 문구가 나옵니다.
+
+### 친구와 같이 찍기
+
+위의 사진 주고받기 SQL을 먼저 실행한 뒤, [`migrations/2026-12-16-duo-shoot.sql`](migrations/2026-12-16-duo-shoot.sql)을 실행하세요. `duo_shoots` 테이블, 상태를 바꾸는 함수, 비공개 저장소 `duo`가 만들어집니다. Realtime을 켜 두면 초대가 바로 보이고, 꺼져 있어도 몇 초 간격으로 확인합니다.
+
 ## 2. 로그인 설정 (Authentication)
 
 | 위치 | 설정 |
