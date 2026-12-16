@@ -394,6 +394,61 @@ ok("같이: 만료된 초대는 수락할 수 없음", (await rpc(g1, "select du
 await as(h1, "delete from friendships where requester=$1 and addressee=$2", [h1, g1]);
 ok("같이: 친구를 끊으면 보이지도 조작하지도 못함", (await as(g1, "select id from duo_shoots")).rows.length === 0 && !!(await ping(g1, sid)).error && (await as(g1, "select name from storage.objects where bucket_id='duo'")).rows.length === 0);
 
+// ── 주고받기: 반쪽 사진 ──
+const hs = await signup("halfsender@id.dual-camera.example");
+const hr = await signup("halfrecv@id.dual-camera.example");
+const hx = await signup("halfother@id.dual-camera.example");
+await as(hs, "insert into friendships (requester, addressee) values ($1,$2)", [hs, hr]);
+await as(hr, "update friendships set status='accepted' where requester=$1 and addressee=$2", [hs, hr]);
+{
+  const put = (uid, name) => as(uid, "insert into storage.objects (bucket_id, name) values ('half',$1)", [name]);
+  const files = async (uid) => (await as(uid, "select name from storage.objects where bucket_id='half'")).rows.length;
+  const send = (uid, sid, friend, p) => as(uid, "select half_send($1,$2,$3) v", [sid, friend, p]);
+  const done = async (uid, sid, r, res) => { const q = await as(uid, "select half_complete($1,$2,$3) v", [sid, r, res]); return q.error ? q : { value: q.rows[0].v }; };
+  const count = async (uid) => (await as(uid, "select id from half_shots")).rows.length;
+  const s1 = "11111111-1111-4111-8111-111111111111", s2 = "22222222-2222-4222-8222-222222222222";
+  const L = `${s1}/${hs}/l.jpg`, R = `${s1}/${hr}/r.jpg`, J = `${s1}/${hr}/j.jpg`;
+  ok("반쪽: 파일 없이 보낼 수 없음", !!(await send(hs, s1, hr, L)).error);
+  ok("반쪽: 남의 폴더에는 올릴 수 없음", !!(await put(hs, `${s1}/${hr}/x.jpg`)).error);
+  ok("반쪽: 내 폴더에 올림", (await put(hs, L)).count === 1);
+  ok("반쪽: 친구가 아니면 보낼 수 없음", !!(await send(hs, s1, hx, L)).error);
+  ok("반쪽: 로그인 전에는 보낼 수 없음", !!(await send(null, s1, hr, L)).error);
+  ok("반쪽: 보내기", !(await send(hs, s1, hr, L)).error);
+  ok("반쪽: 다시 보내도 하나", !(await send(hs, s1, hr, L)).error && (await admin.query("select count(*)::int n from half_shots")).rows[0].n === 1);
+  ok("반쪽: 남이 같은 번호를 가져갈 수 없음", !!(await send(hr, s1, hs, L)).error);
+  const t = (await admin.query("select extract(epoch from expires_at - created_at)::int s from half_shots where id=$1", [s1])).rows[0].s;
+  ok("반쪽: 만료는 접수 24시간 뒤", t === 86400);
+  ok("반쪽: 참여자만 보임", (await count(hs)) === 1 && (await count(hr)) === 1 && (await count(hx)) === 0 && (await count(null)) === 0);
+  ok("반쪽: 참여자만 파일을 읽음", (await files(hr)) === 1 && (await files(hx)) === 0 && (await files(null)) === 0);
+  ok("반쪽: 테이블을 직접 고칠 수 없음", (await as(hr, "update half_shots set status='done', expires_at=now()+interval '9 days'")).count === 0);
+  ok("반쪽: 친구 관계 확인 함수는 직접 부를 수 없음", (await as(hx, "select half_is_friend($1,$2)", [hs, hr])).error === "42501" && (await as(hx, "select half_can_see($1,$2) v", [hs, hr])).rows[0].v === false);
+  const before = (await admin.query("select expires_at from half_shots where id=$1", [s1])).rows[0].expires_at.getTime();
+  await as(hs, "select half_seen($1)", [s1]);
+  ok("반쪽: 보낸 사람의 확인은 읽음이 아님", (await admin.query("select seen_at from half_shots where id=$1", [s1])).rows[0].seen_at === null);
+  await as(hr, "select half_seen($1)", [s1]);
+  const row = (await admin.query("select seen_at, expires_at from half_shots where id=$1", [s1])).rows[0];
+  ok("반쪽: 읽음 처리해도 기간은 그대로", !!row.seen_at && row.expires_at.getTime() === before);
+  ok("반쪽: 제3자는 올릴 수 없음", !!(await put(hx, `${s1}/${hx}/x.jpg`)).error);
+  ok("반쪽: 받는 사람이 올림", (await put(hr, R)).count === 1 && (await put(hr, J)).count === 1);
+  ok("반쪽: 확정 전의 오른쪽 컷은 상대에게 안 보임", (await files(hs)) === 1);
+  ok("반쪽: 보낸 사람·제3자는 완성할 수 없음", !!(await done(hs, s1, R, J)).error && !!(await done(hx, s1, R, J)).error);
+  ok("반쪽: 올리지 않은 파일로 완성할 수 없음", !!(await done(hr, s1, R, `${s1}/${hr}/none.jpg`)).error);
+  ok("반쪽: 완성", (await done(hr, s1, R, J)).value === "done");
+  ok("반쪽: 다시 불러도 처음 결과 그대로", (await done(hr, s1, J, R)).value === "done" && (await admin.query("select result_path p from half_shots where id=$1", [s1])).rows[0].p === J);
+  ok("반쪽: 완성본은 두 사람만", (await files(hs)) === 3 && (await files(hr)) === 3 && (await files(hx)) === 0);
+  await admin.query("update half_shots set expires_at = now() - interval '1 day' where id=$1", [s1]);
+  ok("반쪽: 완성본은 만료되지 않음", (await count(hs)) === 1 && (await files(hs)) === 3);
+
+  const L2 = `${s2}/${hs}/l.jpg`, R2 = `${s2}/${hr}/r.jpg`, J2 = `${s2}/${hr}/j.jpg`;
+  await put(hs, L2); await send(hs, s2, hr, L2);
+  await put(hr, R2); await put(hr, J2);
+  await admin.query("update half_shots set expires_at = now() - interval '1 second' where id=$1", [s2]);
+  ok("반쪽: 만료 뒤에는 올릴 수 없음", !!(await put(hr, `${s2}/${hr}/late.jpg`)).error);
+  ok("반쪽: 만료 뒤에는 완성되지 않음", (await done(hr, s2, R2, J2)).value === "expired" && (await admin.query("select status from half_shots where id=$1", [s2])).rows[0].status === "waiting");
+  await as(hs, "delete from friendships where requester=$1 and addressee=$2", [hs, hr]);
+  ok("반쪽: 친구를 끊으면 보이지 않고 상대 사진을 읽을 수 없음", (await count(hr)) === 0 && (await as(hr, "select name from storage.objects where bucket_id='half' and name like $1", [`%/${hs}/%`])).rows.length === 0 && !!(await done(hr, s2, R2, J2)).error);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 await admin.end();
 await server.stop();

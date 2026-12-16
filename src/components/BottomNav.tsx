@@ -6,7 +6,7 @@ import { useAuth } from "@/lib/auth";
 import { FramesIcon, GridIcon, HomeIcon } from "./icons";
 import { useNewComments } from "./useNewComments";
 
-// 하단 탭 3개: 홈 / 촬영 / feed. 로그인 화면과 사진 주고받기 화면에서는 보이지 않는다.
+// 하단 탭 3개: 홈 / 촬영 / feed. 로그인 화면과 주고받기 화면에서는 보이지 않는다.
 const HIDDEN = ["/login", "/auth", "/exchange"];
 
 export default function BottomNav() {
@@ -16,8 +16,8 @@ export default function BottomNav() {
   const newComment = useNewComments(user?.id ?? null, pathname === "/me");
   if (HIDDEN.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return null;
 
-  const isHome = pathname === "/" || pathname.startsWith("/friends");
-  const isShoot = pathname === "/shoot" || pathname.startsWith("/duo");
+  const isHome = pathname === "/" || pathname.startsWith("/friends") || pathname === "/decorate";
+  const isShoot = pathname === "/shoot";
   const isFeed = ["/me", "/profile"].some((p) => pathname === p || pathname.startsWith(`${p}/`));
   // 선택된 탭은 채운 아이콘과 굵은 글자로 구분한다.
   const item = (on: boolean) => `flex h-16 min-w-11 flex-1 flex-col items-center justify-center gap-1 text-xs ${on ? "font-extrabold" : "font-medium"}`;

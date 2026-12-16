@@ -145,12 +145,10 @@ export const ChevronLeftIcon = ({ className }: IconProps) => (
   </Svg>
 );
 
-// 같이 찍기(겹친 프레임 두 개 + 사람)
-export const DuoIcon = ({ className }: IconProps) => (
+// 꾸미기(모서리가 접힌 스티커)
+export const StickerIcon = ({ className }: IconProps) => (
   <Svg className={className}>
-    <path d="M7.5 7V5.5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H17" />
-    <rect x="3.5" y="7" width="13.5" height="13.5" rx="2" />
-    <circle cx="10.25" cy="12" r="2" />
-    <path d="M7 18.2c.5-1.7 1.7-2.6 3.25-2.6s2.75.9 3.25 2.6" />
+    <path d="M20 13V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h7z" />
+    <path d="M13 20v-5a2 2 0 0 1 2-2h5" />
   </Svg>
 );

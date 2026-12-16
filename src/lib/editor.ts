@@ -28,6 +28,14 @@ export type TextItem = {
   font: FontId;
   outline: boolean; // 글자 둘레 윤곽선
   outlineColor: string; // 윤곽선 색
+  rotate: number; // 도. 글자 상자의 가운데를 기준으로 돌린다
+};
+
+// 화면의 글자 변형. 늘인 뒤의 상자 가운데를 기준으로 돌리고, 저장 이미지(canvas)도 같은 순서로 그린다.
+export const textTransform = (t: TextItem) => {
+  const sx = t.scaleX / 100;
+  const sy = t.scaleY / 100;
+  return `translate(${sx * 50}%, ${sy * 50}%) rotate(${t.rotate}deg) translate(${-sx * 50}%, ${-sy * 50}%) scale(${sx}, ${sy})`;
 };
 
 // 윤곽선 두께(글자 크기 대비). 화면(CSS)과 저장 이미지(canvas)가 같은 값을 쓴다.
