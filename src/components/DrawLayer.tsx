@@ -1,0 +1,145 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { renderStrokes, type Stroke } from "@/lib/drawing";
+
+export type Zoom = { scale: number; x: number; y: number }; // 편집 화면만 확대·이동한다(저장에는 영향 없음)
+export const NO_ZOOM: Zoom = { scale: 1, x: 0, y: 0 };
+export const ZOOM_MAX = 5;
+
+type Pt = { x: number; y: number };
+
+// 사진 틀 위의 그리기 층. active면 한 손가락은 그리기, 두 손가락은 확대·이동이다.
+export default function DrawLayer({
+  strokes,
+  active,
+  make,
+  onStroke,
+  zoom,
+  onZoom,
+}: {
+  strokes: Stroke[];
+  active: boolean;
+  make: () => Omit<Stroke, "points">;
+  onStroke: (s: Stroke) => void;
+  zoom: Zoom;
+  onZoom: (z: Zoom) => void;
+}) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const done = useRef<HTMLCanvasElement | null>(null);
+  const current = useRef<Stroke | null>(null);
+  const pointers = useRef(new Map<number, Pt>());
+  const pinch = useRef<{ d: number; mid: Pt; zoom: Zoom; origin: Pt } | null>(null);
+  const pinched = useRef(false);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+
+  useEffect(() => {
+    const el = ref.current!;
+    const measure = () => setSize({ w: el.offsetWidth, h: el.offsetHeight });
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // 확대해도 선이 흐려지지 않게 판의 해상도를 함께 올린다.
+  const k = typeof window === "undefined" ? 1 : (window.devicePixelRatio || 1) * Math.min(2, zoom.scale);
+  const W = Math.round(size.w * k);
+  const H = Math.round(size.h * k);
+
+  const show = () => {
+    const canvas = ref.current;
+    if (!canvas || !done.current) return;
+    const ctx = canvas.getContext("2d")!;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (current.current) {
+      // 그리는 중인 획까지 포함해서 다시 만든다(지우개가 바로 보이게).
+      ctx.drawImage(renderStrokes([...strokes, current.current], canvas.width, canvas.height), 0, 0);
+    } else ctx.drawImage(done.current, 0, 0);
+  };
+
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas || !W || !H) return;
+    canvas.width = W;
+    canvas.height = H;
+    done.current = renderStrokes(strokes, W, H);
+    canvas.getContext("2d")!.drawImage(done.current, 0, 0);
+  }, [strokes, W, H]);
+
+  const local = (e: React.PointerEvent): Pt => {
+    const r = e.currentTarget.getBoundingClientRect(); // 확대·이동이 반영된 위치
+    return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.width };
+  };
+  const two = () => {
+    const [a, b] = [...pointers.current.values()];
+    return { d: Math.max(10, Math.hypot(b.x - a.x, b.y - a.y)), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+  };
+
+  function down(e: React.PointerEvent<HTMLCanvasElement>) {
+    if (!active) return;
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.current.size === 2) {
+      // 확대·이동: 첫 손가락이 남긴 선은 버린다.
+      pinched.current = true;
+      current.current = null;
+      show();
+      const r = e.currentTarget.getBoundingClientRect();
+      // origin: 확대·이동하기 전 틀의 가운데(화면 px)
+      pinch.current = { ...two(), zoom, origin: { x: r.left + r.width / 2 - zoom.x, y: r.top + r.height / 2 - zoom.y } };
+      return;
+    }
+    if (pointers.current.size > 2 || pinched.current) return;
+    current.current = { ...make(), points: [local(e)] };
+    show();
+  }
+
+  function move(e: React.PointerEvent<HTMLCanvasElement>) {
+    if (!pointers.current.has(e.pointerId)) return;
+    e.stopPropagation();
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const p = pinch.current;
+    if (p && pointers.current.size >= 2) {
+      const now = two();
+      const scale = Math.min(ZOOM_MAX, Math.max(1, (p.zoom.scale * now.d) / p.d));
+      // 처음 손가락 사이에 있던 사진의 점이 지금 손가락 사이에 오도록 옮긴다.
+      const px = (p.mid.x - p.origin.x - p.zoom.x) / p.zoom.scale;
+      const py = (p.mid.y - p.origin.y - p.zoom.y) / p.zoom.scale;
+      const mx = ((scale - 1) * size.w) / 2;
+      const my = ((scale - 1) * size.h) / 2;
+      onZoom({ scale, x: Math.min(mx, Math.max(-mx, now.mid.x - p.origin.x - px * scale)), y: Math.min(my, Math.max(-my, now.mid.y - p.origin.y - py * scale)) });
+      return;
+    }
+    if (!current.current) return;
+    current.current.points.push(local(e));
+    show();
+  }
+
+  function up(e: React.PointerEvent<HTMLCanvasElement>, cancelled = false) {
+    if (!pointers.current.delete(e.pointerId)) return;
+    e.stopPropagation();
+    if (pointers.current.size < 2) pinch.current = null;
+    if (pointers.current.size > 0) return;
+    pinched.current = false;
+    const s = current.current;
+    current.current = null;
+    if (s && !cancelled) onStroke(s);
+    else show();
+  }
+
+  return (
+    <canvas
+      ref={ref}
+      data-drawing
+      aria-label={active ? "그리기 판" : "그린 선"}
+      className={`absolute inset-0 h-full w-full ${active ? "cursor-crosshair touch-none" : "pointer-events-none"}`}
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={(e) => up(e)}
+      onPointerCancel={(e) => up(e, true)}
+      onClick={(e) => e.stopPropagation()}
+    />
+  );
+}

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { errorMessage } from "@/lib/errors";
 import { saveFile, timestampName } from "@/lib/exportImage";
-import { completeHalf, download, getShot, leftTime, markSeen, onHalfChange, serverOffset, stateOf, type HalfShot } from "@/lib/half";
+import { completeHalf, download, getShot, layoutOf, leftTime, markSeen, onHalfChange, serverOffset, stateOf, type HalfShot } from "@/lib/half";
 import { joinHalves, loadImage } from "@/lib/halfImage";
 import { getPerson, type Person } from "@/lib/social";
 import { displayName } from "./Avatar";
@@ -108,6 +108,8 @@ function Inner({ id }: { id: string }) {
   const chat = data.person ? `/exchange/chat/${data.person.id}` : "/exchange";
   const state = stateOf(shot, me, data.now);
   const mine = shot.sender !== me;
+  const layout = layoutOf(shot);
+  const stack = layout === "stack";
 
   if (shooting && image && (state === "new" || state === "reply")) {
     return (
@@ -116,11 +118,12 @@ function Inner({ id }: { id: string }) {
         friendName={name}
         draftKey={`half-draft:${me}:reply:${id}`}
         leftSrc={image.url}
+        fixedLayout={layout}
         submitLabel="완성하기"
         onCancel={() => setShooting(false)}
         onSubmit={async (d) => {
           const [left, right] = await Promise.all([loadImage(image.url), loadImage(URL.createObjectURL(d.image))]);
-          const result = await joinHalves(left, right);
+          const result = await joinHalves(left, right, layout);
           URL.revokeObjectURL(right.src);
           await completeHalf({ sid: id, me, photoId: d.photoId, resultId: d.resultId, image: d.image, result });
           await load();
@@ -136,7 +139,7 @@ function Inner({ id }: { id: string }) {
         <>
           {image ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={image.url} alt={`${name}과(와) 함께 만든 사진`} data-result className="block w-full rounded-[12px]" />
+            <img src={image.url} alt={`${name}과(와) 함께 만든 사진`} data-result className={`mx-auto block rounded-[12px] ${stack ? "max-h-[65dvh] w-auto" : "w-full"}`} />
           ) : (
             <p className="text-sm">완성본을 불러오는 중...</p>
           )}
@@ -151,14 +154,14 @@ function Inner({ id }: { id: string }) {
         </>
       ) : (
         <>
-          <div className="flex w-full overflow-hidden rounded-[12px] bg-soft">
-            <div className="aspect-[3/4] w-1/2">
+          <div data-slots={layout} className={`mx-auto flex overflow-hidden rounded-[12px] bg-soft ${stack ? "w-1/2 flex-col" : "w-full"}`}>
+            <div className={`aspect-[3/4] ${stack ? "w-full" : "w-1/2"}`}>
               {image && (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={image.url} alt="왼쪽 컷" onLoad={onImageShown} className="h-full w-full object-cover" />
+                <img src={image.url} alt="먼저 온 컷" onLoad={onImageShown} className="h-full w-full object-cover" />
               )}
             </div>
-            <div data-empty-half className="flex aspect-[3/4] w-1/2 items-center justify-center border-2 border-dashed p-3 text-center text-xs font-bold" style={{ color: "var(--gray-text)" }}>
+            <div data-empty-half className={`flex aspect-[3/4] items-center justify-center border-2 border-dashed p-3 text-center text-xs font-bold ${stack ? "w-full" : "w-1/2"}`} style={{ color: "var(--gray-text)" }}>
               {mine ? "내 반쪽 자리" : `${name}의 자리`}
             </div>
           </div>

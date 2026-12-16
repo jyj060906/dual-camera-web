@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { errorMessage } from "@/lib/errors";
 import { clockLabel, dayLabel, listConversation, markRead, onNewPhoto, type PhotoMessage } from "@/lib/exchange";
-import { STATE_LABEL, leftTime, listShots, onHalfChange, previewUrls, serverOffset, stateOf, type HalfShot } from "@/lib/half";
+import { STATE_LABEL, layoutOf, leftTime, listShots, onHalfChange, previewUrls, serverOffset, stateOf, type HalfShot } from "@/lib/half";
 import { getFriendship, getPerson, type Person } from "@/lib/social";
 import { displayName } from "./Avatar";
 import { ChevronLeftIcon, FramesIcon, ReplyPhotoIcon } from "./icons";
@@ -211,13 +211,13 @@ function Inner({ friendId }: { friendId: string }) {
                       <span className="flex bg-soft">
                         {state === "done" ? (
                           // eslint-disable-next-line @next/next/no-img-element
-                          <img src={data.urls.get(item.shot.id)} alt="함께 만든 사진" className="block aspect-[3/2] w-full object-cover" />
+                          <img src={data.urls.get(item.shot.id)} alt="함께 만든 사진" className={`block w-full object-cover ${layoutOf(item.shot) === "stack" ? "aspect-[3/8]" : "aspect-[3/2]"}`} />
                         ) : (
-                          <>
+                          <span data-slots={layoutOf(item.shot)} className={`flex w-full ${layoutOf(item.shot) === "stack" ? "mx-auto max-w-[60%] flex-col" : ""}`}>
                             {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img src={data.urls.get(item.shot.id)} alt="왼쪽 컷" className="block aspect-[3/4] w-1/2 object-cover" />
-                            <span className="flex aspect-[3/4] w-1/2 items-center justify-center border-l-2 border-dashed text-2xl font-extrabold">?</span>
-                          </>
+                            <img src={data.urls.get(item.shot.id)} alt="먼저 온 컷" className={`block aspect-[3/4] object-cover ${layoutOf(item.shot) === "stack" ? "w-full" : "w-1/2"}`} />
+                            <span className={`flex aspect-[3/4] items-center justify-center border-dashed text-2xl font-extrabold ${layoutOf(item.shot) === "stack" ? "w-full border-t-2" : "w-1/2 border-l-2"}`}>?</span>
+                          </span>
                         )}
                       </span>
                       <span className="flex min-h-11 items-center justify-between gap-2 px-3 text-sm font-bold">

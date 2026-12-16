@@ -1,3 +1,4 @@
+import type { Layout } from "./halfImage";
 import { getSupabase } from "./supabase";
 
 // 주고받기(반쪽 사진). 누가 볼 수 있고 언제까지 이어 찍을 수 있는지는 DB·저장소 규칙이 정한다
@@ -15,7 +16,9 @@ export type HalfShot = {
   expires_at: string;
   seen_at: string | null;
   completed_at: string | null;
+  layout?: Layout; // 배치 칸이 없는 예전 DB·항목은 좌우
 };
+export const layoutOf = (s: Pick<HalfShot, "layout">): Layout => (s.layout === "stack" ? "stack" : "side");
 
 // 읽음·전송·완성으로 목록이나 알림 점이 바뀌었을 때의 신호
 export const HALF_CHANGED = "half-changed";
@@ -60,16 +63,21 @@ export async function serverOffset(): Promise<number> {
   return new Date(res.data as string).getTime() - Date.now();
 }
 
-export async function listShots(): Promise<HalfShot[]> {
-  const res = await getSupabase().from("half_shots").select(COLUMNS).order("created_at", { ascending: false }).limit(100);
+// 배치 칸(layout)은 migrations/2026-12-16-half-layout.sql을 실행해야 생긴다. 실행 전에는 그 칸 없이 읽는다.
+type Result = { data: unknown; error: Err | null };
+async function readShots(run: (columns: string) => PromiseLike<Result>): Promise<unknown> {
+  let res = await run(`layout, ${COLUMNS}`);
+  if (res.error && (res.error.code === "42703" || /layout/.test(res.error.message))) res = await run(COLUMNS);
   if (res.error) fail(res.error);
-  return res.data as HalfShot[];
+  return res.data;
+}
+
+export async function listShots(): Promise<HalfShot[]> {
+  return (await readShots((c) => getSupabase().from("half_shots").select(c).order("created_at", { ascending: false }).limit(100))) as HalfShot[];
 }
 
 export async function getShot(id: string): Promise<HalfShot | null> {
-  const res = await getSupabase().from("half_shots").select(COLUMNS).eq("id", id).maybeSingle();
-  if (res.error) fail(res.error);
-  return (res.data as HalfShot | null) ?? null;
+  return ((await readShots((c) => getSupabase().from("half_shots").select(c).eq("id", id).maybeSingle())) as HalfShot | null) ?? null;
 }
 
 // 아직 확인하지 않았고 만료되지 않은 받은 반쪽의 수
@@ -112,11 +120,16 @@ async function upload(path: string, image: Blob) {
 }
 
 // sid·photoId는 확인 화면에서 만들어 다시 시도할 때도 같은 것을 쓴다. 그래서 응답만 놓쳐도 두 번 생기지 않는다.
-export async function sendHalf(args: { sid: string; photoId: string; me: string; friend: string; image: Blob }): Promise<void> {
+export async function sendHalf(args: { sid: string; photoId: string; me: string; friend: string; image: Blob; layout: Layout }): Promise<void> {
   if (!(await getShot(args.sid))) {
     const path = `${args.sid}/${args.me}/${args.photoId}.jpg`;
     await upload(path, args.image);
-    const res = await getSupabase().rpc("half_send", { sid: args.sid, friend: args.friend, path });
+    let res = await getSupabase().rpc("half_send_layout", { sid: args.sid, friend: args.friend, path, shot_layout: args.layout });
+    if (res.error?.code === "PGRST202") {
+      // 배치 저장 함수가 아직 없는 DB. 좌우는 예전 함수로 보낼 수 있고, 위아래는 설정이 필요하다.
+      if (args.layout === "stack") throw new Error("위아래 배치는 서버 설정이 필요해요. supabase/migrations/2026-12-16-half-layout.sql을 실행해 주세요.");
+      res = await getSupabase().rpc("half_send", { sid: args.sid, friend: args.friend, path });
+    }
     if (res.error) fail(res.error);
   }
   changed();

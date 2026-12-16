@@ -56,7 +56,7 @@ export default function HalfSend() {
       submitLabel="반쪽 보내기"
       onCancel={() => router.push(`/exchange/chat/${friend}`)}
       onSubmit={async (d) => {
-        await sendHalf({ sid: d.shotId, photoId: d.photoId, me, friend, image: d.image });
+        await sendHalf({ sid: d.shotId, photoId: d.photoId, me, friend, image: d.image, layout: d.layout });
         setRound((n) => n + 1);
         router.replace(`/exchange/${d.shotId}`);
       }}

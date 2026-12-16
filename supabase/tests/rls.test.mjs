@@ -459,6 +459,23 @@ await as(hr, "update friendships set status='accepted' where requester=$1 and ad
   ok("순서 바꾸기는 그대로 가능", (await as(u, "update posts set sort_order=5 where id=$1", [ins.rows[0].id])).count === 1);
 }
 
+// ── 반쪽 사진의 배치 ──
+{
+  const a = await signup("layouta@id.dual-camera.example"), b2 = await signup("layoutb@id.dual-camera.example"), c = await signup("layoutc@id.dual-camera.example");
+  await as(a, "insert into friendships (requester, addressee) values ($1,$2)", [a, b2]);
+  await as(b2, "update friendships set status='accepted' where requester=$1 and addressee=$2", [a, b2]);
+  const sid = "33333333-3333-4333-8333-333333333333", path = `${sid}/${a}/l.jpg`;
+  await as(a, "insert into storage.objects (bucket_id, name) values ('half',$1)", [path]);
+  const send = (uid, f, l) => as(uid, "select half_send_layout($1,$2,$3,$4)", [sid, f, path, l]);
+  const layout = async () => (await admin.query("select layout from half_shots where id=$1", [sid])).rows[0]?.layout;
+  ok("배치: 친구가 아니면 보낼 수 없음", !!(await send(a, c, "stack")).error && !!(await send(null, b2, "stack")).error);
+  ok("배치: 위아래로 보내기", !(await send(a, b2, "stack")).error && (await layout()) === "stack");
+  ok("배치: 다시 보내도 처음 배치 유지", !(await send(a, b2, "side")).error && (await layout()) === "stack");
+  ok("배치: 받는 사람도 같은 배치를 읽음", (await as(b2, "select layout from half_shots where id=$1", [sid])).rows[0].layout === "stack");
+  ok("배치: 직접 바꿀 수 없음", (await as(b2, "update half_shots set layout='side'")).count === 0);
+  ok("배치: 예전 함수로 보낸 것은 좌우", (await admin.query("select count(*)::int n from half_shots where layout='side'")).rows[0].n > 0);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 await admin.end();
 await server.stop();

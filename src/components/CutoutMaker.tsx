@@ -1,22 +1,25 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { detectSubjects, makeCutout, maskAt, type Cutout, type Mask, type Subject } from "@/lib/cutout";
+import { cutoutFromAlpha, detectSubjects, makeAlpha, maskAt, type Cutout, type Mask, type Subject } from "@/lib/cutout";
 import { errorMessage } from "@/lib/errors";
 import { loadImage } from "@/lib/halfImage";
 import type { PickedPhoto } from "@/lib/photoSource";
+import CutoutRefine from "./CutoutRefine";
 import PhotoPicker from "./PhotoPicker";
 
 const CHECKER = { backgroundImage: "repeating-conic-gradient(#c9c9c9 0% 25%, #ffffff 0% 50%)", backgroundSize: "20px 20px" };
 
 type Picked = Subject & { on: boolean; refined: Mask | null };
 
-// 사진 한 장 → 남길 대상 고르기 → 투명 배경 미리보기 → 스티커로 추가. 편집 화면 위에 뜨며, 편집 중인 내용은 건드리지 않는다.
+// 사진 한 장 → AI가 대상 인식(여럿이면 고르기) → 손으로 다듬기 → 스티커로 추가. 편집 화면 위에 뜨며, 편집 중인 내용은 건드리지 않는다.
 export default function CutoutMaker({ onAdd, onClose }: { onAdd: (c: Cutout) => void; onClose: () => void }) {
   const [photo, setPhoto] = useState<PickedPhoto | null>(null);
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const [subjects, setSubjects] = useState<Picked[] | null>(null);
-  const [cut, setCut] = useState<Cutout | null>(null);
+  const [result, setResult] = useState<{ cut: Cutout; alpha: HTMLCanvasElement } | null>(null); // AI의 초기 결과
+  const [refining, setRefining] = useState(false);
+  const cut = result?.cut ?? null;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0); // "다시 시도"
@@ -30,7 +33,8 @@ export default function CutoutMaker({ onAdd, onClose }: { onAdd: (c: Cutout) => 
       setBusy("피사체를 찾는 중... (처음에는 도구를 내려받느라 시간이 걸려요)");
       setError(null);
       setSubjects(null);
-      setCut(null);
+      setResult(null);
+      setRefining(false);
       try {
         const image = await loadImage(photo.src);
         const found = await detectSubjects(image);
@@ -38,7 +42,7 @@ export default function CutoutMaker({ onAdd, onClose }: { onAdd: (c: Cutout) => 
         const list: Picked[] = found.map((s) => ({ ...s, on: false, refined: null }));
         setImg(image);
         setSubjects(list);
-        if (list.length === 1) await apply(image, list, list[0].id, id);
+        if (list.length === 1) await apply(image, list, list[0].id, id, true);
         else setBusy(null);
       } catch {
         if (id !== job.current) return;
@@ -49,7 +53,8 @@ export default function CutoutMaker({ onAdd, onClose }: { onAdd: (c: Cutout) => 
   }, [photo, attempt]);
 
   // 고른 대상을 바꾸고 미리보기를 다시 만든다.
-  async function apply(image: HTMLImageElement, list: Picked[], toggle: number, id: number) {
+  // open: 결과가 나오면 바로 다듬기 화면을 연다(대상이 하나뿐이거나 처음 직접 골랐을 때).
+  async function apply(image: HTMLImageElement, list: Picked[], toggle: number, id: number, open = false) {
     setBusy("배경을 지우는 중...");
     setError(null);
     try {
@@ -61,14 +66,16 @@ export default function CutoutMaker({ onAdd, onClose }: { onAdd: (c: Cutout) => 
         }),
       );
       const masks = next.filter((s) => s.on && s.refined).map((s) => s.refined!);
-      const made = masks.length ? await makeCutout(image, masks) : null;
+      const alpha = masks.length ? makeAlpha(image, masks) : null;
+      const made = alpha ? { alpha, cut: cutoutFromAlpha(image, alpha) } : null;
       if (id !== job.current) return;
       setSubjects(next);
-      setCut(made);
+      setResult(made);
+      if (made && open) setRefining(true);
     } catch (e) {
       if (id !== job.current) return;
       setError(errorMessage(e));
-      setCut(null);
+      setResult(null);
     }
     if (id === job.current) setBusy(null);
   }
@@ -84,7 +91,7 @@ export default function CutoutMaker({ onAdd, onClose }: { onAdd: (c: Cutout) => 
       return m !== null && m.alpha[Math.floor(y * m.h) * m.w + Math.floor(x * m.w)] >= 0.5;
     });
     const list = hit ? subjects : [...subjects, { id: subjects.length + 1, label: "직접 고른 대상", x, y, area: 0, mask: null, on: false, refined: null }];
-    void apply(img, list, hit ? hit.id : list.length, ++job.current);
+    void apply(img, list, hit ? hit.id : list.length, ++job.current, subjects.length === 0);
   }
 
   const reset = () => {
@@ -92,16 +99,19 @@ export default function CutoutMaker({ onAdd, onClose }: { onAdd: (c: Cutout) => 
     setPhoto(null);
     setImg(null);
     setSubjects(null);
-    setCut(null);
+    setResult(null);
+    setRefining(false);
     setBusy(null);
     setError(null);
   };
 
+  if (refining && img && result) return <CutoutRefine img={img} alpha={result.alpha} onBack={() => setRefining(false)} onAdd={onAdd} />;
+
   return (
-    <div role="dialog" aria-label="누끼 만들기" className="fixed inset-0 z-40 overflow-y-auto bg-background px-4 pb-8">
+    <div role="dialog" aria-label="사진 추가하기" className="fixed inset-0 z-40 overflow-y-auto bg-background px-4 pb-8">
       <div className="mx-auto max-w-md">
         <div className="flex h-16 items-center justify-between">
-          <h2 className="text-lg font-extrabold">누끼 만들기</h2>
+          <h2 className="text-lg font-extrabold">사진 추가하기</h2>
           <button type="button" onClick={onClose} className="h-11 px-3 font-bold">
             닫기
           </button>
@@ -155,8 +165,8 @@ export default function CutoutMaker({ onAdd, onClose }: { onAdd: (c: Cutout) => 
                   다시 시도
                 </button>
               ) : (
-                <button type="button" disabled={!cut || Boolean(busy)} onClick={() => cut && onAdd(cut)} className="h-12 rounded-full bg-foreground text-sm font-bold text-background disabled:opacity-50">
-                  스티커로 추가
+                <button type="button" disabled={!cut || Boolean(busy)} onClick={() => setRefining(true)} className="h-12 rounded-full bg-foreground text-sm font-bold text-background disabled:opacity-50">
+                  누끼 다듬기
                 </button>
               )}
             </div>

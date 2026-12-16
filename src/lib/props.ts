@@ -223,6 +223,12 @@ const CHERRY = [".......kkk..", ".....kkMk...", "....kMk.....", "...kMkMk....", 
 const CLOVER = ["..kk.kk..", ".kMmkmMk.", ".kmmkmmk.", "..kkmkk..", "kkkmMmkkk", "kmMmkmMmk", "kmmk.kmmk", ".kk..Mkk.", ".....kM..", "......kM."];
 const GEM = ["..kkkkkkk..", ".kmwwmmmMk.", "kmwmmmmmMMk", "kkkkkkkkkkk", ".kmwmmmMMk.", "..kmmmMMk..", "...kmmMk...", "....kMk....", ".....k....."];
 
+// 분홍 "<3" 글자 하트
+const loveText = () =>
+  vector(100, 56,
+    ["#ff5fa8", "M46 6L50 16L20 28L50 40L46 50L4 33V23zM58 4H82Q98 4 98 17Q98 25 90 28Q99 31 99 40Q99 53 82 53H57V41H80Q86 41 86 37.5T80 34H66V23H80Q85 23 85 19.5T80 16H58z"],
+  );
+
 type Prop = { label: string; size: number; art: () => Art };
 export const ITEMS: Record<string, Prop> = {
   chopsticks: { label: "젓가락", size: 40, art: () => image("chopsticks", 487, 427) },
@@ -240,6 +246,7 @@ export const ITEMS: Record<string, Prop> = {
   "hearts-full": { label: "하트 줄", size: 62, art: () => heartRow([HEART, HEART, HEART, HEART, HEART, HEART]) },
   "hearts-gauge": { label: "하트 게이지", size: 56, art: () => heartRow([HEART, HEART, HALF, EMPTY, EMPTY]) },
   pickaxe: { label: "픽셀 곡괭이", size: 30, art: () => pixel(PICK) },
+  love: { label: "<3 하트", size: 16, art: loveText },
   sunglasses: { label: "선글라스", size: 45, art: sunglasses },
   "glasses-heart": { label: "하트 선글라스", size: 45, art: heartGlasses },
   "glasses-pixel": { label: "픽셀 선글라스", size: 45, art: () => pixel(PIXEL_SHADES) },
@@ -259,11 +266,21 @@ export const ITEMS: Record<string, Prop> = {
   gem: { label: "픽셀 보석", size: 20, art: () => pixel(GEM) },
 };
 
+// 크림(사용자가 준 사진의 배경을 지운 것). 머리 위에 올리도록 처음에는 위쪽에 크게 놓는다.
+const CREAM_LIST: Record<string, [string, number, number]> = {
+  "cream-mint": ["민트 크림", 354, 277],
+  "cream-cherry": ["체리 생크림", 644, 598],
+  "cream-swirl": ["체리 휘핑", 548, 403],
+};
+export const CREAMS = Object.entries(CREAM_LIST).map(([art, [label]]) => ({ art, label }));
+export const isCream = (art: string) => art in CREAM_LIST;
+
 export const isFace = (art: string) => art.startsWith("face-");
 export function propArt(art: string): Art {
   if (isFace(art)) {
     const [, w, h] = FACE_LIST[Number(art.slice(5)) - 1];
     return image(art, w, h);
   }
+  if (isCream(art)) return image(art, CREAM_LIST[art][1], CREAM_LIST[art][2]);
   return ITEMS[art].art();
 }
