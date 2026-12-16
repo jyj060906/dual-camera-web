@@ -9,12 +9,17 @@
 2. **SQL Editor**에 [`schema.sql`](schema.sql) 내용을 붙여 넣고 실행합니다. (여러 번 실행해도 안전합니다.)
    테이블(프로필·친구·팔로우), 접근 규칙(RLS), 프로필 사진 저장소가 한 번에 만들어집니다.
 
-### 주고받기: 반쪽 사진 (이미 쓰던 DB라면 꼭 실행)
+### 주고받기와 달력 (이미 쓰던 DB라면 꼭 실행)
 
-`schema.sql`을 예전에 실행해 둔 프로젝트는 **SQL Editor**에서 [`migrations/2026-12-16-half-shots.sql`](migrations/2026-12-16-half-shots.sql)을 한 번 실행하세요.
-`half_shots` 테이블, 상태를 바꾸는 함수, 비공개 저장소 `half`, 접근 규칙(두 참여자만, 첫 반쪽 접수 후 24시간)이 만들어집니다. 실행하기 전에는 "주고받기"에 안내 문구가 나옵니다.
+`schema.sql`을 예전에 실행해 둔 프로젝트는 **SQL Editor**에서 아래 파일을 실행하세요. 여러 번 실행해도 안전합니다.
 
-`2026-12-16-photo-messages.sql`과 `2026-12-16-duo-shoot.sql`은 이전 방식(사진 답장·같이 찍기)의 것으로, 지금 앱은 쓰지 않습니다. 이미 실행했다면 그대로 두어도 됩니다(저장된 사진을 지우지 않았습니다).
+| 파일 | 만들어지는 것 | 실행 전에는 |
+| --- | --- | --- |
+| [`migrations/2026-12-16-photo-messages.sql`](migrations/2026-12-16-photo-messages.sql) | 사진 대화: `photo_messages`, 비공개 저장소 `exchange` (두 사람이 친구일 때만) | 대화에 안내 문구 |
+| [`migrations/2026-12-16-half-shots.sql`](migrations/2026-12-16-half-shots.sql) | 반쪽 보내기: `half_shots`, 비공개 저장소 `half` (두 참여자만, 24시간) | 대화에 안내 문구 |
+| [`migrations/2026-12-16-post-taken-at.sql`](migrations/2026-12-16-post-taken-at.sql) | 게시물의 촬영 시각 `posts.taken_at` | 달력이 저장일로 분류 |
+
+`2026-12-16-duo-shoot.sql`은 이전의 "같이 찍기"용으로, 지금 앱은 쓰지 않습니다.
 
 ## 2. 로그인 설정 (Authentication)
 

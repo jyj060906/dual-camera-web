@@ -14,12 +14,13 @@ export type HalfShot = {
   created_at: string;
   expires_at: string;
   seen_at: string | null;
+  completed_at: string | null;
 };
 
 // 읽음·전송·완성으로 목록이나 알림 점이 바뀌었을 때의 신호
 export const HALF_CHANGED = "half-changed";
 const BUCKET = "half";
-const COLUMNS = "id, sender, recipient, left_path, right_path, result_path, status, created_at, expires_at, seen_at";
+const COLUMNS = "id, sender, recipient, left_path, right_path, result_path, status, created_at, expires_at, seen_at, completed_at";
 
 export const SETUP_MESSAGE =
   "주고받기용 서버 설정이 아직 없어요. Supabase SQL Editor에서 supabase/migrations/2026-12-16-half-shots.sql을 실행해 주세요.";
@@ -83,6 +84,16 @@ export async function countNewHalves(me: string): Promise<number> {
     .gt("expires_at", now);
   if (res.error) fail(res.error);
   return res.count ?? 0;
+}
+
+// 목록·대화에 보여 줄 작은 사진 주소: 완성본, 없으면 왼쪽 컷. 촬영 번호 → 주소
+export async function previewUrls(shots: HalfShot[]): Promise<Map<string, string>> {
+  if (shots.length === 0) return new Map();
+  const paths = shots.map((s) => s.result_path ?? s.left_path);
+  const res = await getSupabase().storage.from(BUCKET).createSignedUrls(paths, 60 * 60);
+  if (res.error) fail(res.error);
+  const urls = new Map((res.data ?? []).map((u) => [u.path, u.signedUrl]));
+  return new Map(shots.map((s, i) => [s.id, urls.get(paths[i]) ?? ""]));
 }
 
 export async function download(path: string): Promise<Blob> {

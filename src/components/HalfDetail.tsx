@@ -105,6 +105,7 @@ function Inner({ id }: { id: string }) {
   }
 
   const name = data.person ? displayName(data.person) : "친구";
+  const chat = data.person ? `/exchange/chat/${data.person.id}` : "/exchange";
   const state = stateOf(shot, me, data.now);
   const mine = shot.sender !== me;
 
@@ -130,7 +131,7 @@ function Inner({ id }: { id: string }) {
   }
 
   return (
-    <PageShell title={name} backHref="/exchange" backLabel="목록">
+    <PageShell title={name} backHref={chat} backLabel="대화">
       {state === "done" ? (
         <>
           {image ? (
@@ -177,8 +178,8 @@ function Inner({ id }: { id: string }) {
             </button>
           )}
           {state === "expired" && (
-            <Link href="/exchange" className="flex h-12 items-center justify-center rounded-full border text-sm font-bold">
-              목록으로
+            <Link href={chat} className="flex h-12 items-center justify-center rounded-full border text-sm font-bold">
+              대화로
             </Link>
           )}
         </>
@@ -188,7 +189,7 @@ function Inner({ id }: { id: string }) {
           {error}
         </p>
       )}
-      {posting && image && <PostScreen blob={image.blob} onBack={() => setPosting(false)} />}
+      {posting && image && <PostScreen blob={image.blob} takenAt={shot.created_at} onBack={() => setPosting(false)} />}
     </PageShell>
   );
 }

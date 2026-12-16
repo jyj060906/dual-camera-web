@@ -449,6 +449,16 @@ await as(hr, "update friendships set status='accepted' where requester=$1 and ad
   ok("반쪽: 친구를 끊으면 보이지 않고 상대 사진을 읽을 수 없음", (await count(hr)) === 0 && (await as(hr, "select name from storage.objects where bucket_id='half' and name like $1", [`%/${hs}/%`])).rows.length === 0 && !!(await done(hr, s2, R2, J2)).error);
 }
 
+// ── 게시물 촬영 시각 ──
+{
+  const u = await signup("taken@id.dual-camera.example");
+  const ins = await as(u, "insert into posts (author, image_path, visibility, taken_at) values ($1,$2,'friends',$3) returning id", [u, `${u}/t.jpg`, "2026-12-03T05:00:00Z"]);
+  ok("촬영 시각과 함께 게시", ins.count === 1);
+  ok("촬영 시각은 올린 뒤 바꿀 수 없음", !!(await as(u, "update posts set taken_at=now() where id=$1", [ins.rows[0].id])).error);
+  ok("촬영 시각 없이도 게시(예전 방식)", (await as(u, "insert into posts (author, image_path, visibility) values ($1,$2,'friends')", [u, `${u}/n.jpg`])).count === 1);
+  ok("순서 바꾸기는 그대로 가능", (await as(u, "update posts set sort_order=5 where id=$1", [ins.rows[0].id])).count === 1);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 await admin.end();
 await server.stop();

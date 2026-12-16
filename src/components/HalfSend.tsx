@@ -40,7 +40,7 @@ export default function HalfSend() {
 
   if (!me || !person) {
     return (
-      <PageShell title="주고받기" backHref="/exchange" backLabel="목록">
+      <PageShell title="주고받기" backHref={`/exchange/chat/${friend}`} backLabel="대화">
         <p role={error ? "alert" : "status"} className="text-sm">
           {error ?? "불러오는 중..."}
         </p>
@@ -54,7 +54,7 @@ export default function HalfSend() {
       friendName={displayName(person)}
       draftKey={`half-draft:${me}:to:${friend}`}
       submitLabel="반쪽 보내기"
-      onCancel={() => router.push("/exchange")}
+      onCancel={() => router.push(`/exchange/chat/${friend}`)}
       onSubmit={async (d) => {
         await sendHalf({ sid: d.shotId, photoId: d.photoId, me, friend, image: d.image });
         setRound((n) => n + 1);

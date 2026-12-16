@@ -82,7 +82,7 @@ export default function PhotoPicker({ onPick }: { onPick: (p: PickedPhoto) => vo
             <ul className="grid grid-cols-3 gap-2">
               {posts.map((p) => (
                 <li key={p.id}>
-                  <button type="button" disabled={busy} onClick={() => void use(() => photoFromUrl(p.imageUrl))} aria-label={p.caption ? `사진 선택: ${p.caption}` : "사진 선택"} className="block w-full">
+                  <button type="button" disabled={busy} onClick={() => void use(() => photoFromUrl(p.imageUrl, p.takenAt ?? p.created_at))} aria-label={p.caption ? `사진 선택: ${p.caption}` : "사진 선택"} className="block w-full">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={p.imageUrl} alt="" className="block aspect-[3/4] w-full rounded-[12px] bg-soft object-contain" />
                   </button>
