@@ -125,3 +125,11 @@ export const fontCss = (id: FontId) =>
   `var(${FONTS.find((f) => f.id === id)!.cssVar}), var(${FALLBACK_VAR}), sans-serif`;
 
 export const FONT_FALLBACK_VAR = FALLBACK_VAR;
+
+// 사진 자체의 가로·세로 비율 변형(자르기와 별개). 사진 층의 가운데를 기준으로 늘이고 줄인다.
+export type Stretch = { x: number; y: number };
+export const NO_STRETCH: Stretch = { x: 1, y: 1 };
+export const STRETCH_MIN = 0.3;
+export const STRETCH_MAX = 1.7;
+// 사진을 아래로 내려 위쪽에 만드는 흰 여백(사진 높이 대비 %)
+export const SPACE_MAX = 60;

@@ -2,9 +2,13 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { TextureLayers, type TextureId } from "./textures";
-import { AdjustIcon, CropIcon, FilterIcon, FrameIcon, ResizeIcon, StickerIcon, TextIcon } from "./icons";
+import { AdjustIcon, CropIcon, FilterIcon, FrameIcon, PenIcon, ResizeIcon, StickerIcon, TextIcon } from "./icons";
 import PostScreen from "./PostScreen";
 import StickerArt from "./StickerArt";
+import FisheyeLayer from "./FisheyeLayer";
+import { NO_FISHEYE, type Fisheye } from "@/lib/fisheye";
+import DrawLayer, { NO_ZOOM, ZOOM_MAX, type Zoom } from "./DrawLayer";
+import { DEFAULT_ERASER, DEFAULT_PENS, PENS, PEN_COLORS, type PenKind, type PenSetting, type Stroke } from "@/lib/drawing";
 import SendScreen from "./SendScreen";
 import type { SendTarget } from "./ShootRoute";
 import { displayName } from "./Avatar";
@@ -75,6 +79,11 @@ import {
   filterOf,
   fontCss,
   textTransform,
+  NO_STRETCH,
+  STRETCH_MIN,
+  STRETCH_MAX,
+  SPACE_MAX,
+  type Stretch,
   outlineColorOf,
   type Adjust,
   type Border,
@@ -184,6 +193,19 @@ function innerShapeStyle(frame: Frame, border: Border): React.CSSProperties {
 
 const MAX_TEXT_LENGTH = 120;
 
+// 늘인 상자(화면에 보이는 것) ↔ 늘이기 전 상자. 가운데는 같다.
+type Rect = { left: number; top: number; width: number; height: number };
+const unstretchedBox = (r: Rect, s: Stretch): Rect => ({
+  left: r.left + (r.width - r.width / s.x) / 2,
+  top: r.top + (r.height - r.height / s.y) / 2,
+  width: r.width / s.x,
+  height: r.height / s.y,
+});
+const stretchedPoint = (r: Rect, s: Stretch) => (p: Pt): Pt => ({
+  x: r.left + r.width / 2 + (p.x - (r.left + r.width / 2)) * s.x,
+  y: r.top + r.height / 2 + (p.y - (r.top + r.height / 2)) * s.y,
+});
+
 // 편집 영역: 사진 틀(잘라내기 영역)은 고정되어 있고, RING이 0보다 크면 둘레에 그만큼의 빈 테두리가 보인다.
 // 스크롤(밀기·휠)하면 틀은 그대로이고 사진이 틀 아래에서 움직인다. 틀 밖으로 잘린 부분은 테두리 쪽에 흐리게 보인다.
 const RING = 0; // 시안처럼 사진이 화면 폭에 꽉 차게 보인다(빈 테두리 없음)
@@ -195,6 +217,7 @@ const STAGE_OFFSET_PCT = (RING / (1 + 2 * RING)) * 100; // 사진 틀의 왼쪽�
 const TOOLS = [
   { id: "text", label: "텍스트", Icon: TextIcon },
   { id: "sticker", label: "스티커", Icon: StickerIcon },
+  { id: "draw", label: "그리기", Icon: PenIcon },
   { id: "filter", label: "필터", Icon: FilterIcon },
   { id: "adjust", label: "보정", Icon: AdjustIcon },
   { id: "layout", label: "테두리", Icon: FrameIcon },
@@ -202,7 +225,7 @@ const TOOLS = [
   { id: "crop", label: "사진 자르기", Icon: CropIcon },
 ] as const;
 
-type TabId = "sticker" | "filter" | "adjust" | "layout" | "size" | "crop" | "save";
+type TabId = "draw" | "sticker" | "filter" | "adjust" | "layout" | "size" | "crop" | "save";
 
 // 손가락 탭·쓸기의 시간 간격을 잴 때 쓴다. 터치 이벤트 안에서만 부른다.
 const nowMs = () => Date.now();
@@ -244,6 +267,17 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
   const [picking, setPicking] = useState<"new" | number | null>(null);
   const [adjustingCloud, setAdjustingCloud] = useState<number | null>(null);
   const [cutting, setCutting] = useState(false); // 누끼 만들기 창
+  // 사진 비율 변형(자유 조절)과 위 여백. 사진 층에만 적용되고 글자·스티커는 그대로다.
+  const [stretch, setStretch] = useState<Record<Slot, Stretch>>({ big: NO_STRETCH, small: NO_STRETCH });
+  const [freeSize, setFreeSize] = useState(false);
+  const [space, setSpace] = useState(0);
+  // 그리기: 획 목록(되돌린 획은 redo에), 펜마다 따로 둔 설정, 그리는 동안의 화면 확대
+  const [drawing, setDrawing] = useState<{ strokes: Stroke[]; redo: Stroke[] }>({ strokes: [], redo: [] });
+  const [pen, setPen] = useState<PenKind | "eraser">("ballpoint");
+  const [pens, setPens] = useState<Record<PenKind, PenSetting>>(DEFAULT_PENS);
+  const [eraser, setEraser] = useState(DEFAULT_ERASER);
+  const [zoomView, setZoomView] = useState<Zoom>(NO_ZOOM);
+  const [fisheye, setFisheye] = useState<Fisheye>(NO_FISHEYE);
   // 지금 찍을 차례: 큰 사진이 비어 있으면 큰 사진, 아니면 작은 사진이다(다시 찍을 때도 같다).
   const slot: Slot = photos.big ? "small" : "big";
   // 각 사진을 어느 카메라로 찍었는지. 개인정보 점검에서 전면 사진(본인)의 얼굴은 제외하는 데 쓴다.
@@ -568,6 +602,12 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
     setFilters((f) => ({ ...f, [s]: "none" }));
     setTextures((t) => ({ ...t, [s]: [] }));
     setXform((x) => ({ ...x, [s]: NO_XFORM }));
+    setStretch((v) => ({ ...v, [s]: NO_STRETCH }));
+    if (s === "big") {
+      setDrawing({ strokes: [], redo: [] });
+      setSpace(0);
+      setFisheye(NO_FISHEYE);
+    }
     setRatio((r) => ({ ...r, [s]: 3 / 4 }));
     setFacingPick(null);
     setAuto(null);
@@ -584,6 +624,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
     setTextures((t) => ({ big: t.small, small: t.big }));
     // 큰 사진은 움직이거나 모양을 바꿀 수 없으므로, 작은 사진에서 넘어온 사진은 가운데에 두고 비율을 같게 정리한다.
     setXform((x) => ({ big: toZoomOnly(x.small), small: x.big }));
+    setStretch((v) => ({ big: v.small, small: v.big }));
     setRatio((r) => ({ big: r.small, small: r.big }));
   }
 
@@ -625,6 +666,10 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
       photos: { big: photos.big, small: photos.small },
       height: Math.round(EXPORT_WIDTH / stageAspect),
       stickers,
+      stretch,
+      space,
+      strokes: drawing.strokes,
+      fisheye,
       adjust,
       filters,
       textures,
@@ -639,6 +684,35 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
     });
     return canvasToBlob(canvas, type);
   }
+
+  // 어안 미리보기: 사진 층만 작게 그린다. 값이 바뀌면 다시 그린다.
+  async function renderPhotoLayer(): Promise<HTMLCanvasElement> {
+    const stage = stageRef.current;
+    if (!stage || !photos.big) throw new Error("사진이 필요해요.");
+    const width = 540;
+    return renderDualShot({
+      photos: { big: photos.big, small: photos.small },
+      width,
+      height: Math.round(width / stageAspect),
+      stickers: [],
+      texts: [],
+      strokes: [],
+      fisheye,
+      stretch,
+      space,
+      adjust,
+      filters,
+      textures,
+      xform,
+      frame,
+      border: decorate ? { ...border, on: false } : border,
+      smallSize,
+      smallAspect,
+      smallPos,
+      stageWidthPx: stage.offsetWidth,
+    });
+  }
+  const fisheyeVersion = fisheye.on ? JSON.stringify([fisheye, stretch, space, adjust, filters, xform, border, smallSize, smallAspect, smallPos, photos.big?.length, photos.small?.length]) : "";
 
   async function saveEdited() {
     if (!photos.big) return;
@@ -942,12 +1016,21 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
   const pointers = useRef(new Map<number, Pt>());
   const gesture = useRef<Gesture | null>(null);
   const photoTap = useRef<{ time: number; x: number; y: number; target: Slot } | null>(null);
+  // 늘인 사진 위의 손짓은 늘이기 전 좌표로 바꿔 계산한다.
+  function unstretch(slot: Slot, r: { left: number; top: number; width: number; height: number }) {
+    const s = stretch[slot];
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    const rect = { left: cx - r.width / s.x / 2, top: cy - r.height / s.y / 2, width: r.width / s.x, height: r.height / s.y };
+    return { rect, point: (p: Pt): Pt => ({ x: cx + (p.x - cx) / s.x, y: cy + (p.y - cy) / s.y }) };
+  }
   function captureBase(g: Gesture) {
     const el = stageRef.current?.querySelector<HTMLElement>(`[data-photo-box="${g.target}"]`);
     if (!el) return null;
-    const rect = el.getBoundingClientRect();
+    const u = unstretch(g.target, el.getBoundingClientRect());
+    const rect = u.rect as DOMRect;
     return {
-      pts: [...pointers.current.values()].slice(0, 2),
+      pts: [...pointers.current.values()].slice(0, 2).map(u.point),
       xf: xform[g.target],
       rect,
       cover: coverOf(rect, ratio[g.target]),
@@ -1252,7 +1335,9 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
 
     const base = g.base;
     if (!base) return;
-    const now = [...pointers.current.values()].slice(0, 2);
+    const el = stage.querySelector<HTMLElement>(`[data-photo-box="${g.target}"]`);
+    if (!el) return;
+    const now = [...pointers.current.values()].slice(0, 2).map(unstretch(g.target, el.getBoundingClientRect()).point);
     const m0x = base.pts.reduce((a, q) => a + q.x, 0) / base.pts.length;
     const m0y = base.pts.reduce((a, q) => a + q.y, 0) / base.pts.length;
     const mx = now.reduce((a, q) => a + q.x, 0) / now.length;
@@ -1311,9 +1396,9 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
   function panBy(dx: number, dy: number) {
     const el = stageRef.current?.querySelector<HTMLElement>(`[data-photo-box="${editSlot}"]`);
     if (!el) return;
-    const rect = el.getBoundingClientRect();
     const target = editSlot;
-    setXform((all) => ({ ...all, [target]: panXform(all[target], rect, coverOf(rect, ratio[target]), dx, dy, target === "big") }));
+    const rect = unstretch(target, el.getBoundingClientRect()).rect;
+    setXform((all) => ({ ...all, [target]: panXform(all[target], rect, coverOf(rect, ratio[target]), dx / stretch[target].x, dy / stretch[target].y, target === "big") }));
   }
   useEffect(() => {
     panByRef.current = panBy;
@@ -1325,6 +1410,15 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
     if (!v) return;
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey) return; // 트랙패드 확대 제스처는 건드리지 않는다
+      if (v.querySelector('[aria-label="그리기 판"]')) {
+        // 그리는 중에는 휠이 화면 확대다.
+        e.preventDefault();
+        setZoomView((z) => {
+          const scale = Math.min(ZOOM_MAX, Math.max(1, z.scale * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+          return scale === 1 ? NO_ZOOM : { ...z, scale };
+        });
+        return;
+      }
       e.preventDefault(); // 페이지가 같이 스크롤되지 않게 한다
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? v.clientHeight : 1;
       panByRef.current(-e.deltaX * unit, -e.deltaY * unit);
@@ -1354,7 +1448,13 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
   // ── 네 모서리 조절점 ──
   // 선택한 사진(editSlot)의 변형된 모양 네 모서리에 동그라미를 얹는다. 작은 사진은 반대쪽 모서리를 고정한 채 가로·세로를 따로,
   // 큰 사진은 가운데를 기준으로 비율을 유지하며 확대·축소만 된다. 사진 틀의 화면 위치는 DOM에서 직접 재서 쓴다(프레임·구성마다 달라서).
-  const showHandles = editing && editingText === null && selectedSticker === null;
+  const drawingOn = tab === "draw";
+  const view = drawingOn ? zoomView : NO_ZOOM; // 확대는 그리는 동안에만
+  const newStroke = (): Omit<Stroke, "points"> => {
+    const set = pen === "eraser" ? { color: "#000000", width: eraser, opacity: 100 } : pens[pen];
+    return { kind: pen, color: set.color, width: set.width / 1080, opacity: set.opacity / 100, seed: Math.floor(Math.random() * 1e9) };
+  };
+  const showHandles = editing && editingText === null && selectedSticker === null && !drawingOn;
   // 겹치기 구성의 작은 사진은 프레임 자체의 크기·모양을, 그 밖에는 프레임 안의 사진을 바꾼다.
   const frameHandles = editSlot === "small";
   type HandleBox = { left: number; top: number; width: number; height: number; vw: number; vh: number };
@@ -1421,20 +1521,22 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
     const node = e.currentTarget;
     node.setPointerCapture(e.pointerId);
     const target = editSlot;
-    const from = { x: e.clientX, y: e.clientY };
-    const box = el.getBoundingClientRect();
-    const stageRect = stage.getBoundingClientRect();
-    const toRect = (r: DOMRect) => ({ left: r.left, top: r.top, width: r.width, height: r.height });
+    const u = unstretch(target, el.getBoundingClientRect());
+    const from = u.point({ x: e.clientX, y: e.clientY });
+    const box = u.rect;
+    // 작은 사진 틀은 내려간 사진 층 안에서 움직인다.
+    const sr = stage.getBoundingClientRect();
+    const stageRect = { left: sr.left, top: sr.top + (space / 100) * sr.height, width: sr.width, height: sr.height };
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== e.pointerId) return;
-      const to = { x: ev.clientX, y: ev.clientY };
+      const to = u.point({ x: ev.clientX, y: ev.clientY });
       if (frameHandles) {
-        const f = dragFrameCorner({ stage: toRect(stageRect), box: toRect(box), corner, from }, to);
+        const f = dragFrameCorner({ stage: stageRect, box, corner, from }, to);
         setSmallSize(f.size);
         setSmallAspect(f.aspect);
         setSmallPos({ x: f.x, y: f.y });
       } else {
-        const rect = toRect(box);
+        const rect = box;
         const start = { xf: xform[target], rect, cover: coverOf(rect, ratio[target]), corner, from, zoomOnly: target === "big" };
         setXform((all) => ({ ...all, [target]: dragCorner(start, to) }));
       }
@@ -1789,57 +1891,67 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                   onPointerMove={onStageMove}
                   onPointerUp={onStageUp}
                   onPointerCancel={(e) => onStageUp(e, true)}
-                  className="absolute overflow-hidden rounded-2xl bg-zinc-200 [container-type:inline-size]"
+                  className="absolute overflow-hidden rounded-2xl bg-white [container-type:inline-size]"
                   style={{
                     left: `${STAGE_OFFSET_PCT}%`,
                     top: `${STAGE_OFFSET_PCT}%`,
                     width: `${STAGE_PCT}%`,
                     aspectRatio: stageAspect,
                     touchAction: "none",
+                    transform: view.scale === 1 ? undefined : `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
                   }}
                 >
-                  <div data-photo="big" data-photo-box="big" className="absolute inset-0 overflow-hidden bg-white [container-type:size]">
-                    <PhotoImg
-                      src={photos.big!}
-                      alt="큰 사진"
-                      ratio={ratio.big}
-                      xform={xform.big}
-                      filter={filterOf(adjust.big, filters.big)}
-                    />
-                    <TextureLayers active={textures.big} />
-                  </div>
-                  {photos.small && (
+                  <div data-photo-layer className="absolute inset-0" style={{ transform: `translateY(${space}%)` }}>
                     <div
-                      data-photo="small"
-                      className="absolute cursor-grab drop-shadow-lg"
-                      style={{
-                        width: `${smallSize}%`,
-                        aspectRatio: aspect,
-                        left: `${smallPos.x}%`,
-                        top: `${smallPos.y}%`,
-                      }}
+                      data-photo="big"
+                      data-photo-box="big"
+                      className="absolute inset-0 overflow-hidden bg-white [container-type:size]"
+                      style={{ transform: `scale(${stretch.big.x}, ${stretch.big.y})` }}
                     >
+                      <PhotoImg
+                        src={photos.big!}
+                        alt="큰 사진"
+                        ratio={ratio.big}
+                        xform={xform.big}
+                        filter={filterOf(adjust.big, filters.big)}
+                      />
+                      <TextureLayers active={textures.big} />
+                    </div>
+                    {photos.small && (
                       <div
-                        className="h-full w-full overflow-hidden"
-                        style={shapeStyle(frame, border)}
+                        data-photo="small"
+                        className="absolute cursor-grab drop-shadow-lg"
+                        style={{
+                          width: `${smallSize}%`,
+                          aspectRatio: aspect,
+                          left: `${smallPos.x}%`,
+                          top: `${smallPos.y}%`,
+                          transform: `scale(${stretch.small.x}, ${stretch.small.y})`,
+                        }}
                       >
                         <div
-                          data-photo-box="small"
-                          className="relative h-full w-full overflow-hidden [container-type:size]"
-                          style={{ background: border.on ? border.color : "white", ...innerShapeStyle(frame, border) }}
+                          className="h-full w-full overflow-hidden"
+                          style={shapeStyle(frame, border)}
                         >
-                          <PhotoImg
-                            src={photos.small}
-                            alt="작은 사진"
-                            ratio={ratio.small}
-                            xform={xform.small}
-                            filter={filterOf(adjust.small, filters.small)}
-                          />
-                          <TextureLayers active={textures.small} />
+                          <div
+                            data-photo-box="small"
+                            className="relative h-full w-full overflow-hidden [container-type:size]"
+                            style={{ background: border.on ? border.color : "white", ...innerShapeStyle(frame, border) }}
+                          >
+                            <PhotoImg
+                              src={photos.small}
+                              alt="작은 사진"
+                              ratio={ratio.small}
+                              xform={xform.small}
+                              filter={filterOf(adjust.small, filters.small)}
+                            />
+                            <TextureLayers active={textures.small} />
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  )}
+                    )}
+                  </div>
+                  {fisheye.on && <FisheyeLayer version={fisheyeVersion} render={renderPhotoLayer} />}
                   {decorate && border.on && (
                     <div aria-hidden className="pointer-events-none absolute inset-0" style={{ border: `${border.thickness}cqw solid ${border.color}` }} />
                   )}
@@ -1959,6 +2071,14 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                       </div>
                     );
                   })}
+                  <DrawLayer
+                    strokes={drawing.strokes}
+                    active={drawingOn}
+                    make={newStroke}
+                    onStroke={(st) => setDrawing((d) => ({ strokes: [...d.strokes, st], redo: [] }))}
+                    zoom={view}
+                    onZoom={setZoomView}
+                  />
                 </div>
 
                 {handleBox && (
@@ -1970,16 +2090,20 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                         className="pointer-events-none absolute border border-dashed border-black"
                         style={(() => {
                           const box = { left: handleBox.left, top: handleBox.top, width: handleBox.width, height: handleBox.height };
-                          const cover = coverOf(box, ratio[editSlot]);
-                          const tl = cornerPoint(box, xform[editSlot], CORNERS[0], cover);
-                          const br = cornerPoint(box, xform[editSlot], CORNERS[3], cover);
+                          const show = stretchedPoint(box, stretch[editSlot]);
+                          const inner = unstretchedBox(box, stretch[editSlot]);
+                          const tl = show(cornerPoint(inner, xform[editSlot], CORNERS[0], coverOf(inner, ratio[editSlot])));
+                          const br = show(cornerPoint(inner, xform[editSlot], CORNERS[3], coverOf(inner, ratio[editSlot])));
                           return { left: tl.x, top: tl.y, width: br.x - tl.x, height: br.y - tl.y };
                         })()}
                       />
                     )}
                     {CORNERS.map((c) => {
                       const box = { left: handleBox.left, top: handleBox.top, width: handleBox.width, height: handleBox.height };
-                      const p0 = cornerPoint(box, frameHandles ? NO_XFORM : xform[editSlot], c, frameHandles ? box : coverOf(box, ratio[editSlot]));
+                      const inner = unstretchedBox(box, stretch[editSlot]);
+                      const p0 = frameHandles
+                        ? cornerPoint(box, NO_XFORM, c, box)
+                        : stretchedPoint(box, stretch[editSlot])(cornerPoint(inner, xform[editSlot], c, coverOf(inner, ratio[editSlot])));
                       // 모서리가 편집 영역 밖으로 나가도 조절점은 안쪽 가장자리에 남겨서 잡을 수 있게 한다(사진을 밀면 실제 위치로 온다).
                       const p = { x: Math.min(Math.max(p0.x, 14), handleBox.vw - 14), y: Math.min(Math.max(p0.y, 14), handleBox.vh - 14) };
                       return (
@@ -1998,6 +2122,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                   </>
                 )}
                 {editingText === null &&
+                  !drawingOn &&
                   adjustingCloud === null &&
                   stickers
                     .filter((st) => st.id === selectedSticker)
@@ -2107,8 +2232,8 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
               </div>
 
               {/* 오른쪽 가장자리 세로 도구 막대. 맨 위가 T(텍스트)이고, 글자를 입력하는 동안에는 숨긴다. */}
-              {editingText === null && (
-                <div role="toolbar" aria-label="편집 도구" aria-orientation="vertical" className="absolute right-2 top-2 z-30 flex flex-col gap-1 rounded-xl bg-black/35 p-1 backdrop-blur-sm">
+              {editingText === null && !drawingOn && (
+                <div role="toolbar" aria-label="편집 도구" aria-orientation="vertical" className="absolute right-2 top-2 z-30 flex max-h-[calc(100%-1rem)] flex-col gap-1 overflow-y-auto rounded-xl bg-black/35 p-1 backdrop-blur-sm">
                   {TOOLS.map(({ id, label, Icon }) => (
                     <button
                       key={id}
@@ -2122,6 +2247,11 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                           setTab(null);
                           addText();
                         } else {
+                          if (id === "draw") {
+                            setSelectedText(null);
+                            setSelectedSticker(null);
+                            setZoomView(NO_ZOOM);
+                          }
                           setTab((cur) => (cur === id ? null : id));
                         }
                       }}
@@ -2143,6 +2273,89 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
 
           {tab !== null && editingText === null && (
           <div className="min-h-0 flex-1 overflow-y-auto border-t px-4 py-3">
+          {tab === "draw" && (
+            <div className="flex flex-col gap-2 text-sm">
+              <div role="radiogroup" aria-label="펜 종류" className="flex gap-1.5">
+                {[...PENS, { id: "eraser" as const, label: "지우개" }].map((x) => (
+                  <button
+                    key={x.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={pen === x.id}
+                    onClick={() => setPen(x.id)}
+                    className={`h-11 flex-1 whitespace-nowrap rounded-full border text-[13px] font-bold ${pen === x.id ? "bg-foreground text-background" : ""}`}
+                  >
+                    {x.label}
+                  </button>
+                ))}
+              </div>
+              {pen !== "eraser" && (
+                <div role="group" aria-label="펜 색" className="hscroll flex flex-none gap-2 py-1">
+                  {PEN_COLORS.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      aria-label={`펜 색 ${c}`}
+                      aria-pressed={pens[pen].color === c}
+                      onClick={() => setPens((all) => ({ ...all, [pen]: { ...all[pen], color: c } }))}
+                      className={`h-9 w-9 flex-none rounded-full border ${pens[pen].color === c ? "ring-2 ring-foreground ring-offset-2 ring-offset-background" : ""}`}
+                      style={{ background: c }}
+                    />
+                  ))}
+                  <label className="relative flex h-9 w-9 flex-none items-center justify-center rounded-full border text-lg font-bold" title="색 직접 고르기">
+                    +
+                    <input type="color" aria-label="펜 색 직접 고르기" value={pens[pen].color} onChange={(e) => setPens((all) => ({ ...all, [pen]: { ...all[pen], color: e.target.value } }))} className="absolute inset-0 h-full w-full opacity-0" />
+                  </label>
+                </div>
+              )}
+              <label className="flex min-h-10 items-center gap-3">
+                <span className="w-14 flex-none">굵기</span>
+                <input
+                  type="range"
+                  min={2}
+                  max={120}
+                  value={pen === "eraser" ? eraser : pens[pen].width}
+                  onChange={(e) => (pen === "eraser" ? setEraser(Number(e.target.value)) : setPens((all) => ({ ...all, [pen]: { ...all[pen], width: Number(e.target.value) } })))}
+                  aria-label="굵기"
+                  className="min-w-0 flex-1"
+                />
+                <span data-value="width" className="w-12 flex-none text-right tabular-nums">{pen === "eraser" ? eraser : pens[pen].width}</span>
+              </label>
+              {pen !== "eraser" && (
+                <label className="flex min-h-10 items-center gap-3">
+                  <span className="w-14 flex-none">불투명도</span>
+                  <input type="range" min={10} max={100} value={pens[pen].opacity} onChange={(e) => setPens((all) => ({ ...all, [pen]: { ...all[pen], opacity: Number(e.target.value) } }))} aria-label="불투명도" className="min-w-0 flex-1" />
+                  <span data-value="opacity" className="w-12 flex-none text-right tabular-nums">{pens[pen].opacity}%</span>
+                </label>
+              )}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={!drawing.strokes.length}
+                  onClick={() => setDrawing((d) => ({ strokes: d.strokes.slice(0, -1), redo: [d.strokes.at(-1)!, ...d.redo] }))}
+                  className="h-11 flex-1 rounded-full border font-bold disabled:opacity-40"
+                >
+                  실행 취소
+                </button>
+                <button
+                  type="button"
+                  disabled={!drawing.redo.length}
+                  onClick={() => setDrawing((d) => ({ strokes: [...d.strokes, d.redo[0]], redo: d.redo.slice(1) }))}
+                  className="h-11 flex-1 rounded-full border font-bold disabled:opacity-40"
+                >
+                  다시 실행
+                </button>
+                <button type="button" disabled={view.scale === 1} onClick={() => setZoomView(NO_ZOOM)} className="h-11 flex-1 rounded-full border font-bold disabled:opacity-40">
+                  화면 맞춤
+                </button>
+                <button type="button" onClick={() => setTab(null)} className="h-11 flex-1 rounded-full bg-foreground font-bold text-background">
+                  완료
+                </button>
+              </div>
+              <p className="text-xs text-zinc-500">한 손가락으로 그리고, 두 손가락으로 확대·이동해요.</p>
+            </div>
+          )}
+
           {tab === "sticker" && (
             <div className="flex flex-col gap-3 text-sm">
               <button type="button" onClick={() => setCutting(true)} className="h-11 flex-none rounded-full bg-foreground font-bold text-background">
@@ -2156,6 +2369,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                     ["frame", "프레임"],
                     ["face", "표정"],
                     ["item", "소품"],
+                    ["cream", "크림"],
                   ] as const
                 ).map(([id, label]) => (
                   <button
@@ -2172,7 +2386,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
               </div>
               <div
                 // 표정·소품은 개수가 많아 여러 줄로 모두 보여 준다.
-                className={stickerKind === "face" ? "grid grid-cols-3 gap-2" : stickerKind === "item" ? "grid grid-cols-4 gap-2" : "hscroll flex gap-2 pb-1"}
+                className={stickerKind === "face" || stickerKind === "cream" ? "grid grid-cols-3 gap-2" : stickerKind === "item" ? "grid grid-cols-4 gap-2" : "hscroll flex gap-2 pb-1"}
               >
                 {CATALOG[stickerKind].map((c) => (
                   <button
@@ -2181,9 +2395,9 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                     onClick={() => addSticker(c.art)}
                     aria-label={`${c.label} 붙이기`}
                     title={c.label}
-                    className={`flex flex-none items-center justify-center rounded-[12px] border p-2 ${stickerKind === "face" ? "h-12 bg-white" : "h-16 bg-[#8a8a8a]"} ${stickerKind === "face" || stickerKind === "item" ? "w-full" : "w-16"}`}
+                    className={`flex flex-none items-center justify-center rounded-[12px] border p-2 ${stickerKind === "face" ? "h-12 bg-white" : "h-16 bg-[#8a8a8a]"} ${stickerKind === "face" || stickerKind === "item" || stickerKind === "cream" ? "w-full" : "w-16"}`}
                   >
-                    {stickerKind === "face" || stickerKind === "item" ? (
+                    {stickerKind === "face" || stickerKind === "item" || stickerKind === "cream" ? (
                       <span className="flex h-full w-full items-center justify-center [&>*]:max-h-full [&>*]:max-w-full">
                         <StickerArt art={c.art} color="#ffffff" aspect={3 / 4} />
                       </span>
@@ -2195,6 +2409,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                   </button>
                 ))}
               </div>
+              {stickerKind === "cream" && <SpaceSlider value={space} onChange={setSpace} />}
               {(() => {
                 const st = stickers.find((x) => x.id === selectedSticker);
                 if (!st) return <p className="text-xs text-zinc-500">도안을 누르면 사진에 붙어요. 붙인 것을 눌러 옮기고, 두 손가락이나 손잡이로 크기·방향을 바꿔요.</p>;
@@ -2368,6 +2583,29 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
 
           {tab === "filter" && (
             <div className="flex flex-col gap-3 text-sm">
+              <div className="flex flex-col gap-2 border-b pb-3">
+                <button
+                  type="button"
+                  aria-pressed={fisheye.on}
+                  onClick={() => setFisheye((f) => ({ ...f, on: !f.on }))}
+                  className={`h-11 rounded-full border font-bold ${fisheye.on ? "bg-foreground text-background" : ""}`}
+                >
+                  어안
+                </button>
+                {fisheye.on && (
+                  <>
+                    <label className="flex min-h-10 items-center gap-3">
+                      <span className="w-16 flex-none">왜곡 강도</span>
+                      <input type="range" min={0} max={100} value={fisheye.strength} onChange={(e) => setFisheye((f) => ({ ...f, strength: Number(e.target.value) }))} aria-label="왜곡 강도" className="min-w-0 flex-1" />
+                      <span className="w-10 text-right tabular-nums">{fisheye.strength}</span>
+                    </label>
+                    <label className="flex min-h-10 items-center gap-2">
+                      <input type="checkbox" checked={fisheye.frame} onChange={(e) => setFisheye((f) => ({ ...f, frame: e.target.checked }))} className="h-5 w-5" />
+                      검은 원형 프레임
+                    </label>
+                  </>
+                )}
+              </div>
               <div className={decorate ? "hidden" : "flex gap-2"}>
                 {(["big", "small"] as Slot[]).map((sl) => (
                   <button
@@ -2470,28 +2708,77 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                   </button>
                 ))}
               </div>
-              <label className="flex items-center gap-3">
-                <span className="w-10">크기</span>
-                <input
-                  type="range"
-                  min={editSlot === "big" ? ZOOM_ONLY_MIN : XFORM_SCALE_MIN}
-                  max={XFORM_SCALE_MAX}
-                  step={0.05}
-                  value={Math.min(Math.max(xform[editSlot].sx, editSlot === "big" ? ZOOM_ONLY_MIN : XFORM_SCALE_MIN), XFORM_SCALE_MAX)}
-                  aria-label={`${SLOT_LABEL[editSlot]} 크기`}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    setXform((x) => ({ ...x, [editSlot]: { ...x[editSlot], sx: v, sy: v } }));
-                  }}
-                  className="flex-1"
-                />
-                <span className="w-12 text-right tabular-nums">{xform[editSlot].sx.toFixed(2)}×</span>
-              </label>
+              <div role="radiogroup" aria-label="크기 조절 방식" className="flex gap-2">
+                {(
+                  [
+                    [false, "비율 유지"],
+                    [true, "자유 조절"],
+                  ] as const
+                ).map(([v, label]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    role="radio"
+                    aria-checked={freeSize === v}
+                    onClick={() => setFreeSize(v)}
+                    className={`h-11 flex-1 rounded-full border font-bold ${freeSize === v ? "bg-foreground text-background" : ""}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {freeSize ? (
+                (
+                  [
+                    ["x", "가로"],
+                    ["y", "세로"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key} className="flex items-center gap-3">
+                    <span className="w-10">{label}</span>
+                    <input
+                      type="range"
+                      min={STRETCH_MIN}
+                      max={STRETCH_MAX}
+                      step={0.01}
+                      value={stretch[editSlot][key]}
+                      aria-label={`${decorate ? "사진" : SLOT_LABEL[editSlot]} ${label}`}
+                      onChange={(e) => setStretch((v) => ({ ...v, [editSlot]: { ...v[editSlot], [key]: Number(e.target.value) } }))}
+                      className="flex-1"
+                    />
+                    <span className="w-12 text-right tabular-nums">{Math.round(stretch[editSlot][key] * 100)}%</span>
+                  </label>
+                ))
+              ) : (
+                <label className="flex items-center gap-3">
+                  <span className="w-10">크기</span>
+                  <input
+                    type="range"
+                    min={editSlot === "big" ? ZOOM_ONLY_MIN : XFORM_SCALE_MIN}
+                    max={XFORM_SCALE_MAX}
+                    step={0.05}
+                    value={Math.min(Math.max(xform[editSlot].sx, editSlot === "big" ? ZOOM_ONLY_MIN : XFORM_SCALE_MIN), XFORM_SCALE_MAX)}
+                    aria-label={`${SLOT_LABEL[editSlot]} 크기`}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setXform((x) => ({ ...x, [editSlot]: { ...x[editSlot], sx: v, sy: v } }));
+                    }}
+                    className="flex-1"
+                  />
+                  <span className="w-12 text-right tabular-nums">{xform[editSlot].sx.toFixed(2)}×</span>
+                </label>
+              )}
+              <SpaceSlider value={space} onChange={setSpace} />
               <button
-                onClick={() => setXform((x) => ({ ...x, [editSlot]: NO_XFORM }))}
+                type="button"
+                onClick={() => {
+                  setXform((x) => ({ ...x, [editSlot]: NO_XFORM }));
+                  setStretch((v) => ({ ...v, [editSlot]: NO_STRETCH }));
+                  setSpace(0);
+                }}
                 className="self-end text-zinc-500 underline"
               >
-                크기·위치 초기화
+                초기화
               </button>
             </div>
           )}
@@ -2626,6 +2913,17 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
         />
       )}
     </section>
+  );
+}
+
+// 사진을 아래로 내려 위쪽에 흰 여백을 만든다(크림처럼 머리 위에 올릴 자리).
+function SpaceSlider({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  return (
+    <label className="flex min-h-11 items-center gap-3 text-sm">
+      <span className="w-16 flex-none">사진 내리기</span>
+      <input type="range" min={0} max={SPACE_MAX} value={value} onChange={(e) => onChange(Number(e.target.value))} aria-label="사진 내리기" className="min-w-0 flex-1" />
+      <span className="w-12 text-right tabular-nums">{value}%</span>
+    </label>
   );
 }
 

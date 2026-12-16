@@ -219,35 +219,47 @@ function edgeContrast(img: HTMLImageElement, alpha: HTMLCanvasElement): number {
   return n ? sum / n : 255; // 사진 가장자리에 꽉 찬 경우는 비교할 곳이 없다
 }
 
-// 고른 영역들을 합쳐 대상만 남긴 그림을 만든다. 배경을 나누지 못했으면 오류.
-export async function makeCutout(img: HTMLImageElement, masks: Mask[]): Promise<Cutout> {
+const FAILED = "배경과 대상을 나누지 못했어요. 대상을 다시 누르거나 다른 사진을 골라 주세요.";
+
+// 고른 영역들을 합쳐 작업 크기(긴 변 1200 이하)의 투명도 판을 만든다. 배경을 나누지 못했으면 오류.
+// 손으로 다듬기는 이 판 위에 지우기·복원 자국을 더하는 것이라 AI를 다시 부르지 않는다.
+export function makeAlpha(img: HTMLImageElement, masks: Mask[]): HTMLCanvasElement {
   const k = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight));
   const W = Math.round(img.naturalWidth * k);
   const H = Math.round(img.naturalHeight * k);
   // 영역 값을 사진 크기의 투명도로 늘린다(부드럽게).
-  const alphaCanvas = canvasOf(W, H);
-  const actx = alphaCanvas.getContext("2d")!;
+  const alpha = canvasOf(W, H);
+  const ctx = alpha.getContext("2d")!;
   for (const m of masks) {
     const small = canvasOf(m.w, m.h);
     const data = new ImageData(m.w, m.h);
     for (let i = 0; i < m.alpha.length; i++) data.data[i * 4 + 3] = Math.round(smooth(m.alpha[i]) * 255);
     small.getContext("2d")!.putImageData(data, 0, 0);
-    actx.drawImage(small, 0, 0, W, H); // 여러 대상은 겹쳐서 합친다
+    ctx.drawImage(small, 0, 0, W, H); // 여러 대상은 겹쳐서 합친다
   }
-  const failed = "배경과 대상을 나누지 못했어요. 대상을 다시 누르거나 다른 사진을 골라 주세요.";
-  if (edgeContrast(img, alphaCanvas) < 8) throw new Error(failed);
+  if (edgeContrast(img, alpha) < 8) throw new Error(FAILED);
+  const px = ctx.getImageData(0, 0, W, H).data;
+  let solid = 0;
+  for (let i = 3; i < px.length; i += 4) if (px[i] > 16) solid++;
+  if (solid < W * H * 0.003 || solid > W * H * 0.97) throw new Error(FAILED);
+  return alpha;
+}
+
+// 원본 사진에서 투명도 판이 있는 곳만 남겨 스티커 그림을 만든다(원본 사진은 그대로다).
+export function cutoutFromAlpha(img: HTMLImageElement, alpha: HTMLCanvasElement): Cutout {
+  const W = alpha.width;
+  const H = alpha.height;
   const full = canvasOf(W, H);
   const ctx = full.getContext("2d")!;
   ctx.drawImage(img, 0, 0, W, H);
   ctx.globalCompositeOperation = "destination-in";
-  ctx.drawImage(alphaCanvas, 0, 0);
+  ctx.drawImage(alpha, 0, 0);
 
   const px = ctx.getImageData(0, 0, W, H).data;
-  let x0 = W, y0 = H, x1 = -1, y1 = -1, solid = 0;
+  let x0 = W, y0 = H, x1 = -1, y1 = -1;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       if (px[(y * W + x) * 4 + 3] > 16) {
-        solid++;
         if (x < x0) x0 = x;
         if (x > x1) x1 = x;
         if (y < y0) y0 = y;
@@ -255,7 +267,7 @@ export async function makeCutout(img: HTMLImageElement, masks: Mask[]): Promise<
       }
     }
   }
-  if (solid < W * H * 0.003 || solid > W * H * 0.97) throw new Error(failed);
+  if (x1 < 0) throw new Error("남은 부분이 없어요. 복원 브러시로 남길 곳을 칠해 주세요.");
 
   const bw = x1 - x0 + 1;
   const bh = y1 - y0 + 1;

@@ -168,3 +168,10 @@ export const CameraIcon = ({ className, filled }: TabIconProps) => (
     <circle cx="12" cy="13" r="3.5" stroke={filled ? "var(--background)" : "currentColor"} />
   </Svg>
 );
+
+// 그리기(펜)
+export const PenIcon = ({ className }: IconProps) => (
+  <Svg className={className}>
+    <path d="M4 20l1.2-4.4L16 4.8a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.4 18.8zM14 7l3 3" />
+  </Svg>
+);

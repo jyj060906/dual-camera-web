@@ -2,10 +2,10 @@
 // 도안 좌표는 w×h 상자이고, 사진 위에서는 상자의 가운데(x·y)·너비(size)·회전(rotate)으로 놓는다.
 
 import type { Cutout } from "./cutout";
-import { FACES, ITEMS, isFace, propArt } from "./props";
+import { CREAMS, FACES, ITEMS, isCream, isFace, propArt } from "./props";
 import { CLOUD_H, CLOUD_PATH, CLOUD_W, type CloudPhoto } from "./cloud";
 
-export type StickerKind = "pixel" | "shape" | "frame" | "face" | "item";
+export type StickerKind = "pixel" | "shape" | "frame" | "face" | "item" | "cream";
 
 export type Sticker = {
   id: number;
@@ -223,16 +223,17 @@ export const CATALOG: Record<StickerKind, { art: string; label: string }[]> = {
   ],
   face: FACES,
   item: Object.entries(ITEMS).map(([art, v]) => ({ art, label: v.label })),
+  cream: CREAMS,
 };
 
 export const isCloud = (art: string) => art === "cloud";
-export const kindOf = (art: string): StickerKind => (isFace(art) ? "face" : art in ITEMS ? "item" : art in PIXELS ? "pixel" : art in SHAPES ? "shape" : "frame");
+export const kindOf = (art: string): StickerKind => (isCream(art) ? "cream" : isFace(art) ? "face" : art in ITEMS ? "item" : art in PIXELS ? "pixel" : art in SHAPES ? "shape" : "frame");
 export const labelOf = (art: string) => art === "cutout" ? "누끼 스티커" : CATALOG[kindOf(art)].find((x) => x.art === art)?.label ?? "장식";
 
 // aspect는 사진의 너비/높이(프레임 장식만 쓴다).
 export function artOf(art: string, color: string, aspect: number): Art {
   if (isCloud(art)) return { w: CLOUD_W, h: CLOUD_H, paths: [{ d: CLOUD_PATH, fill: "#ffffff" }] };
-  if (isFace(art) || art in ITEMS) return propArt(art);
+  if (isCream(art) || isFace(art) || art in ITEMS) return propArt(art);
   if (art in PIXELS) return pixelArt(PIXELS[art]);
   if (art in SHAPES) return SHAPES[art](color);
   const h = 100 / aspect;
@@ -251,6 +252,7 @@ export function newSticker(id: number, art: string, index: number): Sticker {
     ][index % 3];
     return { id, art, x: spot[0], y: spot[1], size: 40, rotate: 0, color: "#ffffff", tail: true };
   }
+  if (kind === "cream") return { id, art, x: 50, y: 20 + (index % 3) * 4, size: 62, rotate: 0, color: "#ffffff" };
   if (kind === "face" || kind === "item") {
     const n = (index % 9) * 4;
     return { id, art, x: 38 + n, y: 34 + n, size: kind === "face" ? 30 : ITEMS[art].size, rotate: 0, color: "#ffffff" };

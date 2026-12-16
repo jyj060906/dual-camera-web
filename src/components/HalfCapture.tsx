@@ -2,35 +2,36 @@
 
 import { useEffect, useRef, useState } from "react";
 import { errorMessage } from "@/lib/errors";
-import { NO_FIT, cropHalf, drawPair, loadImage, type Fit } from "@/lib/halfImage";
+import { NO_FIT, cropHalf, drawPair, loadImage, pairSize, type Fit, type Layout } from "@/lib/halfImage";
 import DualShot from "./DualShot";
 
 type Pose = "free" | "heart";
-type Draft = { shotId: string; photoId: string; resultId: string; src: string; fit: Fit };
+type Draft = { shotId: string; photoId: string; resultId: string; src: string; fit: Fit; layout?: Layout };
 
-// 미리보기 위의 가이드(저장되지 않는다). 왼쪽 컷의 사람은 화면 오른쪽이 친구와 맞닿는다.
-function Guide({ side, pose }: { side: "left" | "right"; pose: Pose }) {
-  const seam = side === "left" ? "right" : "left";
+// 미리보기 위의 가이드(저장되지 않는다). first는 먼저 보내는 컷인지. 맞닿는 쪽은 좌우면 옆, 위아래면 위·아래다.
+function Guide({ first, layout, pose }: { first: boolean; layout: Layout; pose: Pose }) {
+  const seam = layout === "stack" ? (first ? "bottom" : "top") : first ? "right" : "left";
+  const line = { right: "inset-y-0 right-0 w-1.5", left: "inset-y-0 left-0 w-1.5", top: "inset-x-0 top-0 h-1.5", bottom: "inset-x-0 bottom-0 h-1.5" }[seam];
+  const tag = { right: "right-3 top-16", left: "left-3 top-16", top: "left-3 top-3", bottom: "left-3 bottom-16" }[seam];
+  const arrow = { right: "친구 사진과 맞닿는 쪽 →", left: "← 친구 사진과 맞닿는 쪽", top: "↑ 친구 사진과 맞닿는 쪽", bottom: "↓ 친구 사진과 맞닿는 쪽" }[seam];
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 z-[6]" data-guide data-seam={seam}>
       <div className="absolute inset-0 border-2 border-white/70" />
-      <div className={`absolute inset-y-0 w-1.5 bg-white ${seam === "right" ? "right-0" : "left-0"}`} />
-      <span className={`absolute top-16 rounded-full bg-black/65 px-3 py-1 text-xs font-bold text-white ${seam === "right" ? "right-3" : "left-3"}`}>
-        {seam === "right" ? "친구 사진과 맞닿는 쪽 →" : "← 친구 사진과 맞닿는 쪽"}
-      </span>
-      {pose === "heart" && (
+      <div className={`absolute bg-white ${line}`} />
+      <span className={`absolute rounded-full bg-black/65 px-3 py-1 text-xs font-bold text-white ${tag}`}>{arrow}</span>
+      {pose === "heart" && layout === "side" && (
         <>
           {/* 두 사람의 반쪽이 같은 높이(62%)에서 가운데 선을 사이에 두고 만난다 */}
           <svg
             viewBox="0 0 50 90"
-            data-half-heart={side}
-            className={`absolute h-[30%] ${seam === "right" ? "right-0" : "left-0"}`}
-            style={{ top: "47%", transform: side === "right" ? "scaleX(-1)" : undefined }}
+            data-half-heart={first ? "left" : "right"}
+            className={`absolute h-[30%] ${first ? "right-0" : "left-0"}`}
+            style={{ top: "47%", transform: first ? undefined : "scaleX(-1)" }}
           >
             <path d="M50 22C42 4 6 6 6 34c0 24 30 40 44 50" fill="none" stroke="#fff" strokeWidth="3.5" strokeDasharray="7 5" strokeLinecap="round" />
           </svg>
           <p className="absolute inset-x-3 top-[80%] rounded-[12px] bg-black/65 px-3 py-2 text-center text-xs font-bold text-white">
-            {seam === "right" ? "화면 오른쪽으로" : "화면 왼쪽으로"} 손을 뻗어 반쪽 하트를 만들어 주세요
+            {first ? "화면 오른쪽으로" : "화면 왼쪽으로"} 손을 뻗어 반쪽 하트를 만들어 주세요
           </p>
         </>
       )}
@@ -53,6 +54,7 @@ export default function HalfCapture({
   side,
   friendName,
   draftKey,
+  fixedLayout,
   leftSrc,
   submitLabel,
   onSubmit,
@@ -61,9 +63,10 @@ export default function HalfCapture({
   side: "left" | "right";
   friendName: string;
   draftKey: string;
-  leftSrc?: string; // 받는 사람: 먼저 온 왼쪽 컷
+  leftSrc?: string; // 받는 사람: 먼저 온 컷
+  fixedLayout?: Layout; // 받는 사람: 보낸 사람이 정한 배치(바꿀 수 없다)
   submitLabel: string;
-  onSubmit: (d: { shotId: string; photoId: string; resultId: string; image: Blob }) => Promise<void>;
+  onSubmit: (d: { shotId: string; photoId: string; resultId: string; image: Blob; layout: Layout }) => Promise<void>;
   onCancel: () => void;
 }) {
   const [draft, setDraft] = useState<Draft | null>(() => readDraft(draftKey));
@@ -85,6 +88,8 @@ export default function HalfCapture({
 
   const src = draft?.src;
   const fit = draft?.fit ?? NO_FIT;
+  const first = side === "left"; // 먼저 보내는 컷
+  const layout: Layout = fixedLayout ?? draft?.layout ?? "side";
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !src) return;
@@ -93,13 +98,13 @@ export default function HalfCapture({
       const [mine, left] = await Promise.all([loadImage(src), leftSrc ? loadImage(leftSrc) : null]);
       if (cancelled) return;
       const me = { img: mine, fit };
-      if (side === "left") drawPair(canvas, me, null);
-      else drawPair(canvas, left && { img: left, fit: NO_FIT }, me);
+      if (first) drawPair(canvas, me, null, layout);
+      else drawPair(canvas, left && { img: left, fit: NO_FIT }, me, layout);
     })().catch((e) => !cancelled && setError(errorMessage(e)));
     return () => {
       cancelled = true;
     };
-  }, [src, fit, leftSrc, side]);
+  }, [src, fit, leftSrc, first, layout]);
 
   if (!draft) {
     return (
@@ -108,14 +113,14 @@ export default function HalfCapture({
           half={{
             header: (
               <div className="flex flex-col items-end text-xs font-bold">
-                <span className="text-base">{side === "left" ? "왼쪽 컷" : "오른쪽 컷"}</span>
+                <span className="text-base">{layout === "stack" ? (first ? "위 컷" : "아래 컷") : first ? "왼쪽 컷" : "오른쪽 컷"}</span>
                 <span style={{ color: "var(--gray-text)" }}>{friendName}</span>
                 <button type="button" onClick={onCancel} className="min-h-8 underline">
                   취소
                 </button>
               </div>
             ),
-            overlay: <Guide side={side} pose={pose} />,
+            overlay: <Guide first={first} layout={layout} pose={pose} />,
             footer: (
               <div role="radiogroup" aria-label="포즈" className="flex flex-col gap-1">
                 {(["free", "heart"] as const).map((p) => (
@@ -134,7 +139,7 @@ export default function HalfCapture({
             ),
             onShot: (dataUrl) => {
               setError(null);
-              save({ shotId: crypto.randomUUID(), photoId: crypto.randomUUID(), resultId: crypto.randomUUID(), src: dataUrl, fit: NO_FIT });
+              save({ shotId: crypto.randomUUID(), photoId: crypto.randomUUID(), resultId: crypto.randomUUID(), src: dataUrl, fit: NO_FIT, layout });
             },
           }}
         />
@@ -152,7 +157,7 @@ export default function HalfCapture({
     setError(null);
     try {
       const image = await cropHalf(await loadImage(draft.src), draft.fit);
-      await onSubmit({ shotId: draft.shotId, photoId: draft.photoId, resultId: draft.resultId, image });
+      await onSubmit({ shotId: draft.shotId, photoId: draft.photoId, resultId: draft.resultId, image, layout });
       try {
         localStorage.removeItem(draftKey);
       } catch {
@@ -167,23 +172,59 @@ export default function HalfCapture({
 
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-3 px-4 py-4">
-      <h1 className="text-lg font-extrabold">{side === "left" ? "내 반쪽 확인" : "두 반쪽 확인"}</h1>
-      <canvas ref={canvasRef} data-pair aria-label="좌우 사진 미리보기" className="block aspect-[3/2] w-full rounded-[12px]" />
+      <h1 className="text-lg font-extrabold">{first ? "내 반쪽 확인" : "두 반쪽 확인"}</h1>
+      <canvas
+        ref={canvasRef}
+        data-pair
+        data-layout={layout}
+        aria-label={layout === "stack" ? "위아래 사진 미리보기" : "좌우 사진 미리보기"}
+        className={`mx-auto block flex-none rounded-[12px] ${layout === "stack" ? "h-[46dvh]" : "w-full"}`}
+        style={{ aspectRatio: `${pairSize(layout).w} / ${pairSize(layout).h}` }}
+      />
+      {fixedLayout ? null : (
+        <div role="radiogroup" aria-label="배치" className="grid grid-cols-2 gap-3">
+          {(
+            [
+              ["side", "좌우"],
+              ["stack", "위아래"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={layout === id}
+              disabled={busy}
+              onClick={() => save({ ...draft, layout: id })}
+              className={`h-12 rounded-full border text-sm font-bold disabled:opacity-50 ${layout === id ? "bg-foreground text-background" : ""}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       <p className="text-xs" style={{ color: "var(--gray-text)" }}>
-        {side === "left" ? `내 사진은 왼쪽 칸이에요. 오른쪽은 ${friendName}이(가) 채워요.` : "오른쪽 칸이 내 사진이에요."}
+        {first
+          ? `내 사진은 ${layout === "stack" ? "위" : "왼쪽"} 칸이에요. ${layout === "stack" ? "아래" : "오른쪽"}는 ${friendName}이(가) 채워요.`
+          : `${layout === "stack" ? "아래" : "오른쪽"} 칸이 내 사진이에요.`}
       </p>
       {(
         [
           ["zoom", "확대", 1, 2],
-          ["x", "좌우", -1, 1],
-          ["y", "위아래", -1, 1],
+          ["x", "가로 위치", -1, 1],
+          ["y", "세로 위치", -1, 1],
         ] as const
       ).map(([key, label, min, max]) => (
         <label key={key} className="flex min-h-11 items-center gap-3 text-sm">
-          <span className="w-12 flex-none">{label}</span>
-          <input type="range" min={min} max={max} step={0.05} value={draft.fit[key]} disabled={busy} onChange={(e) => adjust({ [key]: Number(e.target.value) })} aria-label={`내 사진 ${label}`} className="min-w-0 flex-1" />
+          <span className="w-16 flex-none">{label}</span>
+          <input type="range" min={min} max={max} step={0.05} value={draft.fit[key]} disabled={busy || (key !== "zoom" && draft.fit.zoom <= 1)} onChange={(e) => adjust({ [key]: Number(e.target.value) })} aria-label={`내 사진 ${label}`} className="min-w-0 flex-1" />
         </label>
       ))}
+      {draft.fit.zoom <= 1 && (
+        <p className="text-xs" style={{ color: "var(--gray-text)" }}>
+          위치는 확대한 뒤에 옮길 수 있어요.
+        </p>
+      )}
       {error && (
         <p role="alert" className="text-sm text-red-600">
           {error}

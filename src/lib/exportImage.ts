@@ -11,9 +11,12 @@ import {
   type Frame,
   type Slot,
   type TextItem,
+  type Stretch,
   type Xform,
 } from "./editor";
 import { artOf, isCloud, type Sticker } from "./stickers";
+import { renderStrokes, type Stroke } from "./drawing";
+import { applyFisheye, type Fisheye } from "./fisheye";
 import { CLOUD_BORDER, CLOUD_PATH, CLOUD_TAIL, cloudImageBox } from "./cloud";
 import type { TextureId } from "@/components/textures";
 
@@ -23,7 +26,12 @@ export const EXPORT_HEIGHT = 1440;
 export type ExportInput = {
   photos: { big: string; small: string | null }; // small이 없으면 사진 한 장 꾸미기
   height?: number; // 저장 높이(너비는 1080). 없으면 3:4
+  width?: number; // 화면 미리보기를 작게 그릴 때만
+  fisheye: Fisheye; // 사진 층에만 적용한다(스티커·글자·그린 선은 그 위)
+  stretch: Record<Slot, Stretch>; // 사진 비율 변형
+  space: number; // 사진을 내려 만든 위 여백(높이 대비 %)
   stickers: Sticker[];
+  strokes: Stroke[]; // 그린 선(맨 위 층)
   adjust: Record<Slot, Adjust>;
   filters: Record<Slot, FilterId>;
   textures: Record<Slot, TextureId[]>;
@@ -295,7 +303,7 @@ function fontFamily(item: TextItem): string {
 }
 
 export async function renderDualShot(input: ExportInput): Promise<HTMLCanvasElement> {
-  const W = EXPORT_WIDTH;
+  const W = input.width ?? EXPORT_WIDTH;
   const H = input.height ?? EXPORT_HEIGHT;
   const k = W / input.stageWidthPx;
 
@@ -322,8 +330,21 @@ export async function renderDualShot(input: ExportInput): Promise<HTMLCanvasElem
   const full: Box = { x: 0, y: 0, w: W, h: H };
   ctx.fillStyle = "white"; // 사진을 줄이거나 돌려서 비는 곳
   ctx.fillRect(0, 0, W, H);
-  drawPhotoX(ctx, bigImg, full, input.xform.big, filterOf(input.adjust.big, input.filters.big), k);
-  drawTextures(ctx, input.textures.big, full, k);
+  // 상자의 가운데를 기준으로 늘이고 줄인다(화면의 CSS scale과 같다).
+  const stretched = (box: Box, st: Stretch, draw: () => void) => {
+    ctx.save();
+    ctx.translate(box.x + box.w / 2, box.y + box.h / 2);
+    ctx.scale(st.x, st.y);
+    ctx.translate(-(box.x + box.w / 2), -(box.y + box.h / 2));
+    draw();
+    ctx.restore();
+  };
+  ctx.save();
+  ctx.translate(0, (input.space / 100) * H); // 사진 층만 내린다(글자·스티커는 제자리)
+  stretched(full, input.stretch.big, () => {
+    drawPhotoX(ctx, bigImg, full, input.xform.big, filterOf(input.adjust.big, input.filters.big), k);
+    drawTextures(ctx, input.textures.big, full, k);
+  });
 
   if (smallImg) {
     // 작은 사진
@@ -336,30 +357,35 @@ export async function renderDualShot(input: ExportInput): Promise<HTMLCanvasElem
       h: bw / aspect,
     };
 
-    ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,0.15)";
-    ctx.shadowBlur = 8 * k;
-    ctx.shadowOffsetY = 4 * k;
-    // 바깥 모양을 테두리 색(기본은 흰색)으로 채우고, 그 안쪽에 사진을 넣는다.
-    const borderPx = input.border.on ? (input.border.thickness / 100) * W : null;
-    ctx.fillStyle = input.border.on ? input.border.color : "white";
-    traceShape(ctx, input.frame, box, k, 0);
-    ctx.fill();
-    ctx.restore();
+    stretched(box, input.stretch.small, () => {
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.15)";
+      ctx.shadowBlur = 8 * k;
+      ctx.shadowOffsetY = 4 * k;
+      // 바깥 모양을 테두리 색(기본은 흰색)으로 채우고, 그 안쪽에 사진을 넣는다.
+      const borderPx = input.border.on ? (input.border.thickness / 100) * W : null;
+      ctx.fillStyle = input.border.on ? input.border.color : "white";
+      traceShape(ctx, input.frame, box, k, 0);
+      ctx.fill();
+      ctx.restore();
 
-    const inner = innerBox(input.frame, box, k, borderPx);
-    ctx.save();
-    if (input.frame === "polaroid") {
-      ctx.beginPath();
-      ctx.rect(inner.x, inner.y, inner.w, inner.h);
-    } else {
-      traceShape(ctx, input.frame, box, k, frameInset(borderPx));
-    }
-    ctx.clip();
-    drawPhotoX(ctx, smallImg, inner, input.xform.small, filterOf(input.adjust.small, input.filters.small), k);
-    drawTextures(ctx, input.textures.small, inner, k);
-    ctx.restore();
-  } else if (input.border.on) {
+      const inner = innerBox(input.frame, box, k, borderPx);
+      ctx.save();
+      if (input.frame === "polaroid") {
+        ctx.beginPath();
+        ctx.rect(inner.x, inner.y, inner.w, inner.h);
+      } else {
+        traceShape(ctx, input.frame, box, k, frameInset(borderPx));
+      }
+      ctx.clip();
+      drawPhotoX(ctx, smallImg, inner, input.xform.small, filterOf(input.adjust.small, input.filters.small), k);
+      drawTextures(ctx, input.textures.small, inner, k);
+      ctx.restore();
+    });
+  }
+  ctx.restore(); // 사진 층 끝
+  applyFisheye(canvas, input.fisheye);
+  if (!smallImg && input.border.on) {
     // 사진 한 장일 때의 테두리는 사진 외곽선이다(화면의 CSS border와 같이 안쪽으로 두른다).
     const t = (input.border.thickness / 100) * W;
     ctx.strokeStyle = input.border.color;
@@ -456,6 +482,8 @@ export async function renderDualShot(input: ExportInput): Promise<HTMLCanvasElem
     });
     ctx.restore();
   }
+
+  if (input.strokes.length) ctx.drawImage(renderStrokes(input.strokes, W, H), 0, 0);
 
   return canvas;
 }
