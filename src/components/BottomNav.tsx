@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/auth";
-import { FramesIcon, GridIcon, HomeIcon } from "./icons";
+import { CameraIcon, GridIcon, HomeIcon } from "./icons";
 import { useNewComments } from "./useNewComments";
 
 // 하단 탭 3개: 홈 / 촬영 / feed. 로그인 화면과 주고받기 화면에서는 보이지 않는다.
@@ -33,7 +33,7 @@ export default function BottomNav() {
             홈
           </Link>
           <Link href="/shoot" className={item(isShoot)} aria-current={isShoot ? "page" : undefined}>
-            <FramesIcon filled={isShoot} />
+            <CameraIcon filled={isShoot} />
             촬영
           </Link>
           <Link href="/me" className={item(isFeed)} aria-current={isFeed ? "page" : undefined}>
