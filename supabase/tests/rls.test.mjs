@@ -166,7 +166,7 @@ ok("로그인하지 않은 사람은 게시물을 읽을 수 없음", (await as(
 const bp = (await post(bob, "public")).rows[0].id;
 ok("남의 게시물 순서는 건드릴 수 없음", (await as(alice, "update posts set sort_order=99 where id=$1", [bp])).count === 0);
 ok("순서 외 항목(본문)은 수정 불가", (await as(alice, "update posts set caption='x' where id=$1", [p1])).error !== undefined);
-ok("공개 범위도 수정 불가", (await as(alice, "update posts set visibility='public' where id=$1", [p2])).error !== undefined);
+ok("남은 내 게시물의 공개 범위를 바꿀 수 없음", (await as(bob, "update posts set visibility='public' where id=$1", [p2])).count === 0);
 ok("남의 게시물은 삭제할 수 없음", (await as(alice, "delete from posts where id=$1", [bp])).count === 0);
 ok("posts 버킷은 비공개", (await admin.query("select public from storage.buckets where id='posts'")).rows[0].public === false);
 ok("내 폴더에 게시물 이미지 업로드", (await as(alice, "insert into storage.objects (bucket_id, name) values ('posts', $1)", [`${alice}/a.jpg`])).count === 1);
@@ -474,6 +474,18 @@ await as(hr, "update friendships set status='accepted' where requester=$1 and ad
   ok("배치: 받는 사람도 같은 배치를 읽음", (await as(b2, "select layout from half_shots where id=$1", [sid])).rows[0].layout === "stack");
   ok("배치: 직접 바꿀 수 없음", (await as(b2, "update half_shots set layout='side'")).count === 0);
   ok("배치: 예전 함수로 보낸 것은 좌우", (await admin.query("select count(*)::int n from half_shots where layout='side'")).rows[0].n > 0);
+}
+
+// ── 게시 뒤 공개 범위 바꾸기 ──
+{
+  const u = await signup("visowner@id.dual-camera.example"), o = await signup("visother@id.dual-camera.example");
+  const id = (await as(u, "insert into posts (author, image_path, visibility) values ($1,$2,'public') returning id", [u, `${u}/v.jpg`])).rows[0].id;
+  const vis = async () => (await admin.query("select visibility from posts where id=$1", [id])).rows[0].visibility;
+  ok("공개 범위: 작성자가 바꿈", (await as(u, "update posts set visibility='private' where id=$1", [id])).count === 1 && (await vis()) === "private");
+  ok("공개 범위: 바꾸면 남에게 바로 안 보임", (await as(o, "select id from posts where id=$1", [id])).rows.length === 0);
+  ok("공개 범위: 남은 바꿀 수 없음", (await as(o, "update posts set visibility='public' where id=$1", [id])).count === 0 && (await as(null, "update posts set visibility='public' where id=$1", [id])).count === 0 && (await vis()) === "private");
+  ok("공개 범위: 정해진 값만", !!(await as(u, "update posts set visibility='everyone' where id=$1", [id])).error);
+  ok("공개 범위: 사진·메모는 여전히 못 바꿈", !!(await as(u, "update posts set caption='x' where id=$1", [id])).error && !!(await as(u, "update posts set image_path=$2 where id=$1", [id, `${u}/w.jpg`])).error);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

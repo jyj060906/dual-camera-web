@@ -157,3 +157,13 @@ export async function deletePost(post: Pick<Post, "id" | "imagePath">): Promise<
   // 정책이 없으면 오류 없이 0개가 지워진다.
   if (rm.error || !rm.data?.length) console.error("[deletePost] 이미지 파일이 지워지지 않았어요. 버킷 DELETE 정책을 확인하세요:", rm.error);
 }
+
+// 올린 게시물의 공개 범위를 바꾼다(내 게시물만). migrations/2026-12-17-post-visibility.sql을 실행해야 한다.
+export async function setPostVisibility(postId: string, visibility: Visibility): Promise<void> {
+  const res = await getSupabase().from("posts").update({ visibility }).eq("id", postId).select("id");
+  if (res.error) {
+    if (res.error.code === "42501") throw new Error("공개 범위를 바꾸려면 서버 설정이 필요해요. supabase/migrations/2026-12-17-post-visibility.sql을 실행해 주세요.");
+    throw new Error(res.error.message);
+  }
+  if (!res.data?.length) throw new Error("바꿀 수 없는 게시물이에요.");
+}

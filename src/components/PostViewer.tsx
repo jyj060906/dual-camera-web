@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth";
-import { deletePost, type Post } from "@/lib/posts";
+import { setPostVisibility, VISIBILITY_LABEL, type Visibility, deletePost, type Post } from "@/lib/posts";
 import { loadCommentCounts, loadLikes, setLike, type LikeState } from "@/lib/reactions";
 import Avatar, { displayName } from "./Avatar";
 import PostComments from "./PostComments";
@@ -69,7 +69,10 @@ export default function PostViewer({
   const mounted = useMounted();
   const [removed, setRemoved] = useState<Set<string>>(new Set());
   const [menuFor, setMenuFor] = useState<string | null>(null);
-  const [toast, setToast] = useState(false);
+  // 바꾼 공개 범위(부모 목록이 다시 읽기 전까지 여기 값을 쓴다)
+  const [visibilities, setVisibilities] = useState<Record<string, Visibility>>({});
+  const visibilityOf = (p: Post) => visibilities[p.id] ?? p.visibility;
+  const [toast, setToast] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const closeBtn = useRef<HTMLButtonElement>(null);
   const { user } = useAuth();
@@ -145,11 +148,17 @@ export default function PostViewer({
     setMenuFor(null);
     setOpenComments((cur) => (cur === p.id ? null : cur));
     onDeleted?.(p.id);
-    setToast(true);
+    setToast("삭제되었어요");
+  }
+  async function changeVisibility(p: Post, v: Visibility) {
+    await setPostVisibility(p.id, v);
+    setVisibilities((all) => ({ ...all, [p.id]: v }));
+    setMenuFor(null);
+    setToast(`공개 범위: ${VISIBILITY_LABEL[v]}`);
   }
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(false), 2000);
+    const t = setTimeout(() => setToast(null), 2000);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -171,10 +180,12 @@ export default function PostViewer({
 
   const list = (
     <div className="mx-auto w-full max-w-xl">
-      {menuPost && <PostMenu onClose={() => setMenuFor(null)} onDelete={() => removePost(menuPost)} />}
+      {menuPost && (
+        <PostMenu onClose={() => setMenuFor(null)} onDelete={() => removePost(menuPost)} visibility={visibilityOf(menuPost)} onVisibility={(v) => changeVisibility(menuPost, v)} />
+      )}
       {toast && (
         <div role="status" className="fixed inset-x-0 bottom-24 z-50 flex justify-center px-4">
-          <span className="bg-foreground px-4 py-2 text-sm text-background">삭제되었어요</span>
+          <span className="bg-foreground px-4 py-2 text-sm text-background">{toast}</span>
         </div>
       )}
           {!commentsDown && openComments && userId && (

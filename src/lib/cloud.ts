@@ -31,12 +31,19 @@ export const CLOUD_PATH = (() => {
   return `${d}Z`;
 })();
 
-// 생각 말풍선 꼬리: 구름 아래로 점점 작아지는 원
-export const CLOUD_TAIL = [
-  { x: 50, y: 74, r: 5 },
-  { x: 55, y: 85, r: 3.4 },
-  { x: 59, y: 93, r: 2.2 },
-];
+// 생각 말풍선 꼬리: 구름 밖으로 점점 작아지는 원. angle은 꼬리가 향하는 방향(도): 90 = 아래, 0 = 오른쪽, 270 = 위.
+export const TAIL_DOWN = 90;
+export function cloudTail(angle = TAIL_DOWN) {
+  const a = (angle * Math.PI) / 180;
+  const turn = a - Math.PI / 2; // 아래를 향한 모양을 돌린다
+  const bx = 50 + 46 * Math.cos(a);
+  const by = 33 + 31 * Math.sin(a);
+  return [
+    [0, 10, 5],
+    [5, 21, 3.4],
+    [9, 29, 2.2],
+  ].map(([dx, dy, r]) => ({ x: bx + dx * Math.cos(turn) - dy * Math.sin(turn), y: by + dx * Math.sin(turn) + dy * Math.cos(turn), r }));
+}
 
 // 안쪽 사진이 놓이는 자리. 항상 상자를 덮는 크기라서 빈 곳이 생기지 않는다.
 export function cloudImageBox(p: CloudPhoto) {

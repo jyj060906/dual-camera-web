@@ -17,7 +17,7 @@ import CloudArt from "./CloudArt";
 import CutoutMaker from "./CutoutMaker";
 import { styleCutout, type Cutout } from "@/lib/cutout";
 import PhotoPicker from "./PhotoPicker";
-import { CLOUD_W, CLOUD_ZOOM_MAX, moveCloudPhoto } from "@/lib/cloud";
+import { CLOUD_W, CLOUD_ZOOM_MAX, TAIL_DOWN, moveCloudPhoto } from "@/lib/cloud";
 import { CATALOG, SHAPE_COLORS, STICKER_SIZE_MAX, STICKER_SIZE_MIN, artOf, isCloud, kindOf, labelOf, newSticker, type Sticker, type StickerKind } from "@/lib/stickers";
 import { lockPageScroll, readVisualViewport, subscribeVisualViewport } from "@/lib/visualViewport";
 import PrivacyCheck from "./PrivacyCheck";
@@ -266,6 +266,11 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
   // 구름 사진: 사진을 고르는 중(새 구름이면 "new", 교체면 구름 id), 안쪽 사진 위치를 조정 중인 구름
   const [picking, setPicking] = useState<"new" | number | null>(null);
   const [adjustingCloud, setAdjustingCloud] = useState<number | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  // 스티커를 고르면(붙이면) 색·크기 조절이 보이도록 패널을 맨 위로 올린다.
+  useEffect(() => {
+    if (selectedSticker !== null) panelRef.current?.scrollTo({ top: 0 });
+  }, [selectedSticker]);
   const [cutting, setCutting] = useState(false); // 사진 추가하기 창
   // 사진 비율 변형(자유 조절)과 위 여백. 사진 층에만 적용되고 글자·스티커는 그대로다.
   const [stretch, setStretch] = useState<Record<Slot, Stretch>>({ big: NO_STRETCH, small: NO_STRETCH });
@@ -608,6 +613,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
       setDrawing({ strokes: [], redo: [] });
       setSpace(0);
       setFisheye(NO_FISHEYE);
+      setZoomView(NO_ZOOM);
     }
     setRatio((r) => ({ ...r, [s]: 3 / 4 }));
     setFacingPick(null);
@@ -827,11 +833,10 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
   // 선택된 글자의 오른쪽 아래 손잡이를 끌어도 크기가 바뀐다(마우스용). 손짓은 모두 스테이지에서 한꺼번에 처리한다.
   type TextGesture = {
     id: number;
-    mode: "drag" | "pinch";
+    mode: "drag";
     moved: boolean; // 끌거나 크기를 바꿨으면 탭(고치기)으로 보지 않는다
     start: Pt;
     item0: { x: number; y: number; size: number };
-    dist0: number; // 두 손가락 사이의 처음 거리
   };
   const textPtrs = useRef(new Map<number, Pt>());
   const textGesture = useRef<TextGesture | null>(null);
@@ -871,23 +876,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
       moved: false,
       start: { x: e.clientX, y: e.clientY },
       item0: { x: item.x, y: item.y, size: item.size },
-      dist0: 0,
     };
-  }
-
-  // 글자를 누른 채 두 번째 손가락이 닿으면 확대·축소로 바꾼다. 두 번째 손가락은 글자 밖에 닿아도 된다.
-  function startTextPinch(e: React.PointerEvent<HTMLDivElement>) {
-    const stage = stageRef.current;
-    const g = textGesture.current;
-    const item = g && texts.find((x) => x.id === g.id);
-    if (!stage || !g || !item || textPtrs.current.size >= 2) return;
-    stage.setPointerCapture(e.pointerId);
-    textPtrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    const [a, b] = [...textPtrs.current.values()];
-    g.mode = "pinch";
-    g.moved = true;
-    g.item0 = { x: item.x, y: item.y, size: item.size };
-    g.dist0 = Math.max(10, Math.hypot(a.x - b.x, a.y - b.y));
   }
 
   function moveText(e: React.PointerEvent<HTMLDivElement>) {
@@ -896,11 +885,6 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
     if (!stage || !g) return;
     textPtrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const pts = [...textPtrs.current.values()];
-    if (g.mode === "pinch" && pts.length >= 2) {
-      const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-      updateText(g.id, { size: clampSize((g.item0.size * d) / g.dist0) });
-      return;
-    }
     if (pts.length !== 1) return;
     if (Math.hypot(e.clientX - g.start.x, e.clientY - g.start.y) >= 6) g.moved = true;
     if (!g.moved) return;
@@ -926,7 +910,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
       return;
     }
     textGesture.current = null;
-    if (!g.moved && !cancelled && g.mode === "drag") {
+    if (!g.moved && !cancelled) {
       clearPendingEdit();
       pendingEdit.current = { id: g.id, timer: setTimeout(clearPendingEdit, 800) };
     }
@@ -1063,8 +1047,8 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
   }
 
   // ── 스티커 손짓 ──
-  // 한 손가락: 옮기기. 두 번째 손가락: 벌리면 크기, 비틀면 회전. 스티커를 만지는 동안에는 사진이 움직이지 않는다.
-  type StickerGesture = { id: number; start: Pt; item: Sticker; dist0: number; angle0: number };
+  // 한 손가락: 옮기기만. 크기·방향은 모서리 조절점과 슬라이더로 바꾼다. 스티커를 만지는 동안에는 사진이 움직이지 않는다.
+  type StickerGesture = { id: number; start: Pt; item: Sticker };
   const stickerPtrs = useRef(new Map<number, Pt>());
   const stickerGesture = useRef<StickerGesture | null>(null);
   const clampStickerSize = (n: number) => Math.min(Math.max(n, STICKER_SIZE_MIN), STICKER_SIZE_MAX);
@@ -1115,53 +1099,27 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
     }
     setPicking(null);
   }
-  function rebaseSticker(g: StickerGesture, item: Sticker) {
-    const pts = [...stickerPtrs.current.values()];
-    g.item = item;
-    g.start = pts[0];
-    g.dist0 = pts[1] ? Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)) : 0;
-    g.angle0 = pts[1] ? Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x) : 0;
-  }
   function moveSticker(e: React.PointerEvent) {
     const g = stickerGesture.current;
     const stage = stageRef.current;
     if (!g || !stage) return;
     stickerPtrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    const pts = [...stickerPtrs.current.values()];
+    const p = { x: e.clientX, y: e.clientY };
+    const dx = p.x - g.start.x;
+    const dy = p.y - g.start.y;
+    const r = stage.getBoundingClientRect(); // 확대된 크기라서 손가락이 움직인 만큼 정확히 따라온다
     if (adjustingCloud === g.id && g.item.photo) {
       // 구름은 그대로 두고 안쪽 사진만. 손가락이 움직인 만큼(화면 px → 구름 좌표, 돌린 구름은 그 방향 기준) 옮긴다.
-      const unit = ((g.item.size / 100) * stage.getBoundingClientRect().width) / CLOUD_W;
+      const unit = ((g.item.size / 100) * r.width) / CLOUD_W;
       const a = (-g.item.rotate * Math.PI) / 180;
-      const dx = pts[0].x - g.start.x;
-      const dy = pts[0].y - g.start.y;
-      const two = pts.length >= 2 && g.dist0;
-      const zoomBy = two ? Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) / g.dist0 : 1;
-      updateSticker(g.id, {
-        photo: moveCloudPhoto(g.item.photo, (dx * Math.cos(a) - dy * Math.sin(a)) / unit, (dx * Math.sin(a) + dy * Math.cos(a)) / unit, zoomBy),
-      });
+      updateSticker(g.id, { photo: moveCloudPhoto(g.item.photo, (dx * Math.cos(a) - dy * Math.sin(a)) / unit, (dx * Math.sin(a) + dy * Math.cos(a)) / unit) });
       return;
     }
-    if (pts.length >= 2 && g.dist0) {
-      const d = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-      const angle = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
-      updateSticker(g.id, { size: clampStickerSize((g.item.size * d) / g.dist0), rotate: g.item.rotate + ((angle - g.angle0) * 180) / Math.PI });
-      return;
-    }
-    const r = stage.getBoundingClientRect();
-    updateSticker(g.id, {
-      x: Math.min(Math.max(0, g.item.x + ((pts[0].x - g.start.x) / r.width) * 100), 100),
-      y: Math.min(Math.max(0, g.item.y + ((pts[0].y - g.start.y) / r.height) * 100), 100),
-    });
+    updateSticker(g.id, { x: Math.min(Math.max(0, g.item.x + (dx / r.width) * 100), 100), y: Math.min(Math.max(0, g.item.y + (dy / r.height) * 100), 100) });
   }
   function upSticker(e: React.PointerEvent) {
     stickerPtrs.current.delete(e.pointerId);
-    const g = stickerGesture.current;
-    if (!g) return;
     if (stickerPtrs.current.size === 0) stickerGesture.current = null;
-    else {
-      const item = stickers.find((s) => s.id === g.id);
-      if (item) rebaseSticker(g, item);
-    }
   }
   // 선택한 스티커의 오른쪽 아래 손잡이: 가운데에서 멀어지면 커지고, 돌리면 함께 돈다(마우스·한 손가락용).
   function startStickerHandle(e: React.PointerEvent<HTMLButtonElement>, item: Sticker) {
@@ -1215,6 +1173,79 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
     node.addEventListener("pointercancel", up);
   }
 
+  // ── 두 손가락 = 화면 확대·이동 ──
+  // 스티커·글자·사진 어디에 닿아도 같다. 한 손가락 조작 중에 두 번째 손가락이 닿으면 그 조작을 끝내고 확대로 바꾼다.
+  // (그리기 중에는 DrawLayer가 같은 일을 한다.)
+  const viewPtrs = useRef(new Map<number, Pt>());
+  const viewPinch = useRef<{ d: number; mid: Pt; zoom: Zoom; origin: Pt; w: number; h: number } | null>(null);
+  const dragStart = useRef<{ at: number; restore: () => void } | null>(null); // 방금 시작한 한 손가락 조작
+  const twoFingers = () => {
+    const [a, b] = [...viewPtrs.current.values()];
+    return { d: Math.max(10, Math.hypot(b.x - a.x, b.y - a.y)), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+  };
+  function onViewDown(e: React.PointerEvent) {
+    if (drawingOn || editingText !== null) return;
+    // 처음 닿은 손가락이면 앞서 남은 기록을 지운다(뗀 신호를 놓쳐도 다음 터치를 두 손가락으로 보지 않게).
+    if (e.isPrimary) {
+      viewPtrs.current.clear();
+      viewPinch.current = null;
+    }
+    viewPtrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (viewPtrs.current.size === 1) {
+      const before = { stickers, texts, smallPos, xform };
+      dragStart.current = {
+        at: nowMs(),
+        // 확대하려고 댄 첫 손가락이 살짝 움직인 것은 되돌린다(오래 끌던 것은 지금 자리에 그대로 둔다).
+        restore: () => {
+          setStickers(before.stickers);
+          setTexts(before.texts);
+          setSmallPos(before.smallPos);
+          setXform(before.xform);
+        },
+      };
+      return;
+    }
+    e.stopPropagation();
+    if (viewPtrs.current.size > 2) return;
+    if (dragStart.current && nowMs() - dragStart.current.at < 250) dragStart.current.restore();
+    dragStart.current = null;
+    stickerPtrs.current.clear();
+    stickerGesture.current = null;
+    textPtrs.current.clear();
+    textGesture.current = null;
+    pointers.current.clear();
+    gesture.current = null;
+    swipe.current = null;
+    panDrag.current = null;
+    photoTap.current = null;
+    clearPendingEdit();
+    const stage = stageRef.current;
+    if (!stage) return;
+    const r = stage.getBoundingClientRect();
+    // origin: 확대·이동하기 전 틀의 가운데(화면 px)
+    viewPinch.current = { ...twoFingers(), zoom: zoomView, origin: { x: r.left + r.width / 2 - zoomView.x, y: r.top + r.height / 2 - zoomView.y }, w: stage.offsetWidth, h: stage.offsetHeight };
+  }
+  function onViewMove(e: React.PointerEvent) {
+    if (!viewPtrs.current.has(e.pointerId)) return;
+    viewPtrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const p = viewPinch.current;
+    if (!p) return;
+    e.stopPropagation(); // 확대 중에는 스티커·사진이 손가락을 따라가지 않는다
+    if (viewPtrs.current.size < 2) return;
+    const now = twoFingers();
+    const scale = Math.min(ZOOM_MAX, Math.max(1, (p.zoom.scale * now.d) / p.d));
+    // 처음 손가락 사이에 있던 사진의 점이 지금 손가락 사이에 오도록 옮긴다.
+    const px = (p.mid.x - p.origin.x - p.zoom.x) / p.zoom.scale;
+    const py = (p.mid.y - p.origin.y - p.zoom.y) / p.zoom.scale;
+    const mx = ((scale - 1) * p.w) / 2;
+    const my = ((scale - 1) * p.h) / 2;
+    setZoomView({ scale, x: Math.min(mx, Math.max(-mx, now.mid.x - p.origin.x - px * scale)), y: Math.min(my, Math.max(-my, now.mid.y - p.origin.y - py * scale)) });
+  }
+  function onViewUp(e: React.PointerEvent) {
+    viewPtrs.current.delete(e.pointerId);
+    if (viewPtrs.current.size === 0) viewPinch.current = null;
+  }
+
   function onStageDown(e: React.PointerEvent<HTMLDivElement>) {
     const stage = stageRef.current;
     const el = e.target as HTMLElement;
@@ -1224,13 +1255,11 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
     if (stage && editingText === null && (sg || (stickerEl && !textGesture.current && pointers.current.size === 0))) {
       const id = sg ? sg.id : Number(stickerEl!.getAttribute("data-sticker"));
       const item = stickers.find((s) => s.id === id);
-      if (!item || stickerPtrs.current.size >= 2) return;
+      if (!item || stickerPtrs.current.size >= 1) return;
       swipe.current = null;
       stage.setPointerCapture(e.pointerId);
       stickerPtrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      const g = sg ?? { id, start: { x: e.clientX, y: e.clientY }, item, dist0: 0, angle0: 0 };
-      rebaseSticker(g, item);
-      stickerGesture.current = g;
+      stickerGesture.current = { id, start: { x: e.clientX, y: e.clientY }, item };
       setSelectedSticker(id);
       setSelectedText(null);
       if (adjustingCloud !== id) setAdjustingCloud(null);
@@ -1249,11 +1278,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
     ) {
       swipe.current = { id: e.pointerId, x: e.clientX, y: e.clientY, t: nowMs() };
     }
-    // 글자를 누른 채라면 이 손가락은 확대·축소용이다(선택도 풀지 않는다).
-    if (textGesture.current) {
-      startTextPinch(e);
-      return;
-    }
+    if (textGesture.current) return;
     const textEl = el.closest<HTMLElement>("[data-text]");
     // 글자가 아닌 곳을 누르면 글자 선택이 풀린다(삭제 X 버튼도 함께 사라진다).
     if (!textEl) setSelectedText(null);
@@ -1288,14 +1313,6 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
       if (!selectOnly) next.base = captureBase(next);
       gesture.current = next;
       if (selectOnly) setEditSlot(target);
-    } else if (g.mode === "select") {
-      g.moved = true; // 선택만 하는 터치는 손가락이 늘어도 계속 편집하지 않는다
-    } else {
-      // 두 번째 손가락이 닿으면 확대 모드로 바꾼다. 프레임을 끌다 온 경우 위치를 되돌린다.
-      if (g.mode === "frame") setSmallPos(g.origin);
-      g.mode = "content";
-      g.moved = true;
-      g.base = captureBase(g);
     }
   }
 
@@ -1450,7 +1467,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
   // 선택한 사진(editSlot)의 변형된 모양 네 모서리에 동그라미를 얹는다. 작은 사진은 반대쪽 모서리를 고정한 채 가로·세로를 따로,
   // 큰 사진은 가운데를 기준으로 비율을 유지하며 확대·축소만 된다. 사진 틀의 화면 위치는 DOM에서 직접 재서 쓴다(프레임·구성마다 달라서).
   const drawingOn = tab === "draw";
-  const view = drawingOn ? zoomView : NO_ZOOM; // 확대는 그리는 동안에만
+  const view = zoomView; // 화면 확대·이동(보는 것만 바뀌고 저장에는 영향이 없다)
   const newStroke = (): Omit<Stroke, "points"> => {
     const set =
       pen === "eraser" ? { color: "#000000", width: eraser, opacity: 100 } : pen === "soften" ? { color: "#000000", width: soften.width, opacity: soften.strength } : pens[pen];
@@ -1854,8 +1871,8 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
               ref={photoWrapRef}
               className="relative mx-auto flex-none"
               style={{
-                // 그리기는 옵션이 많아 사진을 조금 줄이고 아래 칸을 넓힌다(획은 사진 너비 기준이라 그대로다).
-                height: `min(${100 / stageAspect}cqw, calc(100cqh - 4rem - ${tab === "draw" ? "17rem" : "11rem"}))`,
+                // 도구를 열면 사진을 조금 줄이고 아래 옵션 칸을 넓힌다(닫으면 원래 크기). 획·스티커는 사진 너비 기준이라 그대로다.
+                height: `min(${100 / stageAspect}cqw, calc(100cqh - 4rem - ${tab === null ? "11rem" : "min(20rem, 42cqh)"}))`,
                 aspectRatio: stageAspect,
                 transform: photoShift ? `translateY(${photoShift}px)` : undefined,
                 transition: "transform 150ms ease-out",
@@ -1865,6 +1882,10 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                   휠로 스크롤하면 사진이 틀 아래에서 움직인다. 사진·조절점·글자를 만지면 편집이다. */}
               <div
                 ref={viewportRef}
+                onPointerDownCapture={onViewDown}
+                onPointerMoveCapture={onViewMove}
+                onPointerUpCapture={onViewUp}
+                onPointerCancelCapture={onViewUp}
                 onPointerDown={onViewportDown}
                 onPointerMove={onViewportMove}
                 onPointerUp={onViewportUp}
@@ -1980,7 +2001,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                         {st.cutout ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={st.cutout.src} alt="" draggable={false} className="block h-full w-full" />
-                        ) : isCloud(st.art) ? <CloudArt photo={st.photo} tail={Boolean(st.tail)} /> : <StickerArt art={st.art} color={st.color} aspect={stageAspect} hit={frameArt} />}
+                        ) : isCloud(st.art) ? <CloudArt photo={st.photo} tail={Boolean(st.tail)} tailAngle={st.tailAngle} /> : <StickerArt art={st.art} color={st.color} aspect={stageAspect} hit={frameArt} />}
                       </div>
                     );
                   })}
@@ -2124,6 +2145,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                     })}
                   </>
                 )}
+                <div className="pointer-events-none absolute inset-0 z-20" style={{ transform: view.scale === 1 ? undefined : `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}>
                 {editingText === null &&
                   !drawingOn &&
                   adjustingCloud === null &&
@@ -2151,6 +2173,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                             aria-label="선택한 스티커 삭제"
                             // 오른쪽 위는 도구 막대 자리라 왼쪽 위에 둔다.
                             className="pointer-events-auto absolute left-0 top-0 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center"
+                            style={{ scale: 1 / view.scale }}
                           >
                             <span className="flex h-6 w-6 items-center justify-center rounded-full border border-white bg-black text-xs leading-none text-white shadow">✕</span>
                           </button>
@@ -2159,12 +2182,14 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                             onPointerDown={(e) => startStickerHandle(e, st)}
                             aria-label="스티커 크기·회전 손잡이"
                             className="pointer-events-auto absolute bottom-0 right-0 flex h-11 w-11 translate-x-1/2 translate-y-1/2 touch-none items-center justify-center"
+                            style={{ scale: 1 / view.scale }}
                           >
                             <span className="block h-[18px] w-[18px] rounded-full border-2 border-black bg-white shadow" />
                           </button>
                         </div>
                       );
                     })}
+                </div>
                 {deleteBtn && selectedText !== null && (
                   <button
                     type="button"
@@ -2253,7 +2278,6 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                           if (id === "draw") {
                             setSelectedText(null);
                             setSelectedSticker(null);
-                            setZoomView(NO_ZOOM);
                           }
                           setTab((cur) => (cur === id ? null : id));
                         }
@@ -2266,6 +2290,12 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                 </div>
               )}
 
+              {view.scale > 1 && !drawingOn && (
+                <button type="button" onClick={() => setZoomView(NO_ZOOM)} className="absolute left-2 top-2 z-30 h-11 rounded-full bg-black/60 px-4 text-sm font-bold text-white">
+                  화면 맞춤 {view.scale.toFixed(1)}×
+                </button>
+              )}
+
               {/* 쓸어 넘긴 필터 이름을 잠깐 보여 준다. */}
               {filterToast !== null && (
                 <div role="status" className="pointer-events-none absolute inset-x-0 top-1/2 z-20 flex -translate-y-1/2 justify-center">
@@ -2275,7 +2305,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
             </div>
 
           {tab !== null && editingText === null && (
-          <div className="min-h-0 flex-1 overflow-y-auto border-t px-4 py-3">
+          <div ref={panelRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t px-4 py-3">
           {tab === "draw" && (
             <div className="flex flex-col gap-2 text-sm">
               <div role="radiogroup" aria-label="펜 종류" className="grid grid-cols-4 gap-1.5">
@@ -2368,61 +2398,9 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
 
           {tab === "sticker" && (
             <div className="flex flex-col gap-3 text-sm">
-              <button type="button" onClick={() => setCutting(true)} className="h-11 flex-none rounded-full bg-foreground font-bold text-background">
-                사진 추가하기
-              </button>
-              <div role="tablist" aria-label="스티커 종류" className="flex gap-2">
-                {(
-                  [
-                    ["pixel", "픽셀"],
-                    ["shape", "도형"],
-                    ["frame", "프레임"],
-                    ["face", "표정"],
-                    ["item", "소품"],
-                    ["cream", "크림"],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    role="tab"
-                    aria-selected={stickerKind === id}
-                    onClick={() => setStickerKind(id)}
-                    className={`h-11 flex-1 whitespace-nowrap rounded-full border text-[13px] font-bold ${stickerKind === id ? "bg-foreground text-background" : ""}`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <div
-                // 표정·소품은 개수가 많아 여러 줄로 모두 보여 준다.
-                className={stickerKind === "face" || stickerKind === "cream" ? "grid grid-cols-3 gap-2" : stickerKind === "item" ? "grid grid-cols-4 gap-2" : "hscroll flex gap-2 pb-1"}
-              >
-                {CATALOG[stickerKind].map((c) => (
-                  <button
-                    key={c.art}
-                    type="button"
-                    onClick={() => addSticker(c.art)}
-                    aria-label={`${c.label} 붙이기`}
-                    title={c.label}
-                    className={`flex flex-none items-center justify-center rounded-[12px] border p-2 ${stickerKind === "face" ? "h-12 bg-white" : "h-16 bg-[#8a8a8a]"} ${stickerKind === "face" || stickerKind === "item" || stickerKind === "cream" ? "w-full" : "w-16"}`}
-                  >
-                    {stickerKind === "face" || stickerKind === "item" || stickerKind === "cream" ? (
-                      <span className="flex h-full w-full items-center justify-center [&>*]:max-h-full [&>*]:max-w-full">
-                        <StickerArt art={c.art} color="#ffffff" aspect={3 / 4} />
-                      </span>
-                    ) : (
-                    <span className="block max-h-full w-full" style={isCloud(c.art) ? { aspectRatio: "100 / 66", width: "100%" } : { aspectRatio: stickerKind === "frame" ? "3 / 4" : "1", width: stickerKind === "frame" ? "36px" : "100%" }}>
-                      {isCloud(c.art) ? <CloudArt tail /> : <StickerArt art={c.art} color={stickerKind === "shape" ? SHAPE_COLORS[0] : "#ffffff"} aspect={3 / 4} />}
-                    </span>
-                    )}
-                  </button>
-                ))}
-              </div>
-              {stickerKind === "cream" && <SpaceSlider value={space} onChange={setSpace} />}
               {(() => {
                 const st = stickers.find((x) => x.id === selectedSticker);
-                if (!st) return <p className="text-xs text-zinc-500">도안을 누르면 사진에 붙어요. 붙인 것을 눌러 옮기고, 두 손가락이나 손잡이로 크기·방향을 바꿔요.</p>;
+                if (!st) return null;
                 return (
                   <>
                     {st.cutout && (
@@ -2482,6 +2460,12 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                           <input type="checkbox" checked={Boolean(st.tail)} onChange={(e) => updateSticker(st.id, { tail: e.target.checked })} className="h-5 w-5" />
                           생각 말풍선 꼬리
                         </label>
+                        {st.tail && (
+                          <label className="flex items-center gap-3">
+                            <span className="w-16 flex-none">꼬리 위치</span>
+                            <input type="range" min={0} max={359} value={st.tailAngle ?? TAIL_DOWN} onChange={(e) => updateSticker(st.id, { tailAngle: Number(e.target.value) })} aria-label="꼬리 위치" className="min-w-0 flex-1" />
+                          </label>
+                        )}
                       </>
                     )}
                     {(kindOf(st.art) === "shape" || kindOf(st.art) === "frame") && !st.cutout && !isCloud(st.art) && (
@@ -2514,6 +2498,59 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                   </>
                 );
               })()}
+              <button type="button" onClick={() => setCutting(true)} className="h-11 flex-none rounded-full bg-foreground font-bold text-background">
+                사진 추가하기
+              </button>
+              <div role="tablist" aria-label="스티커 종류" className="flex gap-2">
+                {(
+                  [
+                    ["pixel", "픽셀"],
+                    ["shape", "도형"],
+                    ["frame", "프레임"],
+                    ["face", "표정"],
+                    ["item", "소품"],
+                    ["cream", "크림"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={stickerKind === id}
+                    onClick={() => setStickerKind(id)}
+                    className={`h-11 flex-1 whitespace-nowrap rounded-full border text-[13px] font-bold ${stickerKind === id ? "bg-foreground text-background" : ""}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div
+                // 표정·소품은 개수가 많아 여러 줄로 모두 보여 준다.
+                className={stickerKind === "face" || stickerKind === "cream" ? "grid grid-cols-3 gap-2" : stickerKind === "item" ? "grid grid-cols-4 gap-2" : "hscroll flex gap-2 pb-1"}
+              >
+                {CATALOG[stickerKind].map((c) => (
+                  <button
+                    key={c.art}
+                    type="button"
+                    onClick={() => addSticker(c.art)}
+                    aria-label={`${c.label} 붙이기`}
+                    title={c.label}
+                    className={`flex flex-none items-center justify-center rounded-[12px] border p-2 ${stickerKind === "face" ? "h-12 bg-white" : "h-16 bg-[#8a8a8a]"} ${stickerKind === "face" || stickerKind === "item" || stickerKind === "cream" ? "w-full" : "w-16"}`}
+                  >
+                    {stickerKind === "face" || stickerKind === "item" || stickerKind === "cream" ? (
+                      <span className="flex h-full w-full items-center justify-center [&>*]:max-h-full [&>*]:max-w-full">
+                        <StickerArt art={c.art} color="#ffffff" aspect={3 / 4} />
+                      </span>
+                    ) : (
+                    <span className="block max-h-full w-full" style={isCloud(c.art) ? { aspectRatio: "100 / 66", width: "100%" } : { aspectRatio: stickerKind === "frame" ? "3 / 4" : "1", width: stickerKind === "frame" ? "36px" : "100%" }}>
+                      {isCloud(c.art) ? <CloudArt tail /> : <StickerArt art={c.art} color={stickerKind === "shape" ? SHAPE_COLORS[0] : "#ffffff"} aspect={3 / 4} />}
+                    </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+              {stickerKind === "cream" && <SpaceSlider value={space} onChange={setSpace} />}
+              {selectedSticker === null && <p className="text-xs text-zinc-500">도안을 누르면 사진에 붙어요. 붙인 것을 눌러 옮기고, 두 손가락이나 손잡이로 크기·방향을 바꿔요.</p>}
             </div>
           )}
 
@@ -2580,13 +2617,13 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                   type="range"
                   min={BORDER_THICKNESS_MIN}
                   max={BORDER_THICKNESS_MAX}
-                  step={0.5}
+                  step={0.2}
                   value={border.thickness}
                   onChange={(e) => setBorder((b) => ({ ...b, on: true, thickness: Number(e.target.value) }))}
                   aria-label="테두리 두께"
                   className="min-w-0 flex-1"
                 />
-                <span className="w-8 flex-none text-right tabular-nums">{border.thickness}</span>
+                <span className="w-8 flex-none text-right tabular-nums">{Number(border.thickness.toFixed(1))}</span>
               </label>
             </div>
           )}
