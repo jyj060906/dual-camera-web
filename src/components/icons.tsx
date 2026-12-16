@@ -152,3 +152,19 @@ export const StickerIcon = ({ className }: IconProps) => (
     <path d="M13 20v-5a2 2 0 0 1 2-2h5" />
   </Svg>
 );
+
+// 달력
+export const CalendarIcon = ({ className }: IconProps) => (
+  <Svg className={className}>
+    <rect x="4" y="5.5" width="16" height="15" rx="2.5" />
+    <path d="M4 10.5h16M8.5 3.5v4M15.5 3.5v4" />
+  </Svg>
+);
+
+// 촬영(카메라 본체와 둥근 렌즈). 선택되면 본체를 채우고 렌즈는 바탕색 선으로 남긴다.
+export const CameraIcon = ({ className, filled }: TabIconProps) => (
+  <Svg className={className}>
+    <path d="M3 9a2 2 0 0 1 2-2h2.5L9 4.5h6L16.5 7H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill={filled ? "currentColor" : "none"} />
+    <circle cx="12" cy="13" r="3.5" stroke={filled ? "var(--background)" : "currentColor"} />
+  </Svg>
+);
