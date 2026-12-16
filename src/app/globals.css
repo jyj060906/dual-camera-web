@@ -100,7 +100,7 @@ html[data-theme="dark"] {
   overflow-x: auto;
   overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
-  touch-action: pan-x;
+  touch-action: pan-x pan-y; /* 옆으로 넘기고, 위아래로 밀면 바깥이 스크롤된다 */
   overscroll-behavior-x: contain;
 }
 
@@ -112,4 +112,10 @@ html[data-theme="dark"] .logo-dark { display: block; }
 /* 사진 편집 중에는 하단 메뉴를 숨긴다(DualShot이 html에 data-hide-nav를 붙인다). */
 html[data-hide-nav] [data-bottom-nav] {
   display: none;
+}
+
+/* 슬라이더: 손가락으로 잡기 쉽게 키운다. 옆으로 끌면 값이 바뀌고, 위아래로 밀면 화면이 스크롤된다. */
+input[type="range"] {
+  min-height: 2.25rem;
+  touch-action: pan-y;
 }

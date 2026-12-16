@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { renderStrokes, type Stroke } from "@/lib/drawing";
+import { addStroke, applySoften, blurredCopy, renderStrokes, type Stroke } from "@/lib/drawing";
 
 export type Zoom = { scale: number; x: number; y: number }; // 편집 화면만 확대·이동한다(저장에는 영향 없음)
 export const NO_ZOOM: Zoom = { scale: 1, x: 0, y: 0 };
@@ -42,29 +42,57 @@ export default function DrawLayer({
     return () => ro.disconnect();
   }, []);
 
-  // 확대해도 선이 흐려지지 않게 판의 해상도를 함께 올린다.
-  const k = typeof window === "undefined" ? 1 : (window.devicePixelRatio || 1) * Math.min(2, zoom.scale);
-  const W = Math.round(size.w * k);
-  const H = Math.round(size.h * k);
+  // 화면용 판의 해상도는 너비 1080까지만(저장본과 같은 크기). 확대할 때마다 키우지 않는다.
+  const ratio = typeof window === "undefined" || !size.w ? 1 : Math.min(window.devicePixelRatio || 1, 1080 / size.w);
+  const W = Math.round(size.w * ratio);
+  const H = Math.round(size.h * ratio);
+  // 지금까지 그린 획이 담긴 판과 그 획 목록
+  const drawn = useRef<Stroke[]>([]);
+  const frame = useRef(0);
+  // 문지르는 동안 쓸 흐린 판(한 번의 조작마다 한 번만 만든다)
+  const blurred = useRef<{ stroke: Stroke; image: HTMLCanvasElement } | null>(null);
 
-  const show = () => {
+  // 화면 = 완성된 획 판 + 지금 긋는 획. 화면을 새로 그리는 때에 한 번만 한다.
+  const paintNow = () => {
+    frame.current = 0;
     const canvas = ref.current;
-    if (!canvas || !done.current) return;
+    const base = done.current;
+    if (!canvas || !base) return;
     const ctx = canvas.getContext("2d")!;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (current.current) {
-      // 그리는 중인 획까지 포함해서 다시 만든다(지우개가 바로 보이게).
-      ctx.drawImage(renderStrokes([...strokes, current.current], canvas.width, canvas.height), 0, 0);
-    } else ctx.drawImage(done.current, 0, 0);
+    ctx.drawImage(base, 0, 0);
+    const s = current.current;
+    if (!s) return;
+    if (s.kind !== "soften") {
+      addStroke(ctx, s);
+      return;
+    }
+    if (blurred.current?.stroke !== s) blurred.current = { stroke: s, image: blurredCopy(base, s) };
+    applySoften(ctx, s, blurred.current.image);
   };
+  const show = () => {
+    if (!frame.current) frame.current = requestAnimationFrame(paintNow);
+  };
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
 
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas || !W || !H) return;
-    canvas.width = W;
-    canvas.height = H;
-    done.current = renderStrokes(strokes, W, H);
-    canvas.getContext("2d")!.drawImage(done.current, 0, 0);
+    if (canvas.width !== W || canvas.height !== H) {
+      canvas.width = W;
+      canvas.height = H;
+    }
+    done.current ??= document.createElement("canvas");
+    const base = done.current;
+    const prev = drawn.current;
+    const appended = base.width === W && base.height === H && strokes.length >= prev.length && prev.every((s, i) => strokes[i] === s);
+    // 획이 더해지기만 했으면 새 획만 얹고, 되돌리기·크기 변화일 때만 처음부터 다시 그린다.
+    if (appended) strokes.slice(prev.length).forEach((s) => addStroke(base.getContext("2d")!, s));
+    else renderStrokes(strokes, W, H, base);
+    drawn.current = strokes;
+    const ctx = canvas.getContext("2d")!;
+    ctx.clearRect(0, 0, W, H);
+    ctx.drawImage(base, 0, 0);
   }, [strokes, W, H]);
 
   const local = (e: React.PointerEvent): Pt => {
@@ -125,6 +153,7 @@ export default function DrawLayer({
     pinched.current = false;
     const s = current.current;
     current.current = null;
+    blurred.current = null;
     if (s && !cancelled) onStroke(s);
     else show();
   }

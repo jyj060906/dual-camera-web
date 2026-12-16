@@ -19,6 +19,7 @@
 | [`migrations/2026-12-16-half-shots.sql`](migrations/2026-12-16-half-shots.sql) | 반쪽 보내기: `half_shots`, 비공개 저장소 `half` (두 참여자만, 24시간) | 대화에 안내 문구 |
 | [`migrations/2026-12-16-half-layout.sql`](migrations/2026-12-16-half-layout.sql) | 반쪽 사진의 배치(좌우·위아래). `half-shots` 다음에 실행 | 위아래로 보낼 수 없음 |
 | [`migrations/2026-12-16-post-taken-at.sql`](migrations/2026-12-16-post-taken-at.sql) | 게시물의 촬영 시각 `posts.taken_at` | 달력이 저장일로 분류 |
+| [`migrations/2026-12-17-post-visibility.sql`](migrations/2026-12-17-post-visibility.sql) | 올린 게시물의 공개 범위 바꾸기. `post-taken-at` 다음에 실행 | 바꾸면 안내 문구 |
 
 `2026-12-16-duo-shoot.sql`은 이전의 "같이 찍기"용으로, 지금 앱은 쓰지 않습니다.
 

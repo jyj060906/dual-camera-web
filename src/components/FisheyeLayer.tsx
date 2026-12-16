@@ -25,7 +25,7 @@ export default function FisheyeLayer({ version, render }: { version: string; ren
           canvas.dataset.ready = version;
         })
         .catch(() => undefined);
-    }, 30);
+    }, 120);
     return () => clearTimeout(timer);
   }, [version]);
   return <canvas ref={ref} data-fisheye aria-hidden className="pointer-events-none absolute inset-0 h-full w-full" />;

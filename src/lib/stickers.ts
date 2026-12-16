@@ -17,6 +17,7 @@ export type Sticker = {
   color: string; // 색을 바꿀 수 있는 도안(도형·프레임)에만 쓴다
   photo?: CloudPhoto; // 구름 사진: 안쪽 사진
   tail?: boolean; // 구름 사진: 생각 말풍선 꼬리
+  tailAngle?: number; // 꼬리가 향하는 방향(도). 없으면 아래
   cutout?: Cutout; // 누끼 스티커: 오려낸 그림
 };
 

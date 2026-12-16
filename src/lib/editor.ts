@@ -61,9 +61,9 @@ export type Border = {
   color: string;
 };
 
-export const BORDER_THICKNESS_MIN = 1;
+export const BORDER_THICKNESS_MIN = 0.2;
 export const BORDER_THICKNESS_MAX = 12;
-export const DEFAULT_BORDER: Border = { on: false, thickness: 3, color: "#ffffff" };
+export const DEFAULT_BORDER: Border = { on: false, thickness: 1, color: "#ffffff" };
 
 // 사진 한 장의 변형. 사진 틀(큰 사진은 화면 전체, 작은 사진은 프레임 안) 안에서 사진 자체를 움직인다.
 // x·y: 틀 너비·높이 대비 이동 %, sx·sy: 가로·세로 배율(1 = 틀에 꽉 채움). 작은 사진은 가로·세로가 따로 바뀌지만, 큰 사진은 항상 sx = sy(비율 유지)다.

@@ -9,7 +9,7 @@ import { useRequestCount } from "./useRequestCount";
 import { useUnreadPhotos } from "./useUnreadPhotos";
 
 export const ALERT_RED = "#E65045"; // 새 사진 알림 점과 눌린 하트에만 쓴다.
-const COVER = "/home-cover.jpg";
+const MARKS = "/home-marks.png"; // 물음표 세 개
 
 // 홈: 로고·친구, 촬영 커버, 꾸미기·주고받기, 그 아래로 친구들의 게시물(feed).
 export default function HomeView() {
@@ -31,14 +31,14 @@ export default function HomeView() {
       </header>
 
       <div className="flex flex-col gap-4 px-4">
-        <section aria-label="촬영" className="relative aspect-[10/9] w-full flex-none overflow-hidden rounded-[16px]">
+        {/* 촬영 카드: 두 테마 모두 흰 바탕. 크기는 카드 너비(cqw) 기준이라 좁은 화면에서도 같은 구도다. 카드 높이는 90cqw. */}
+        <section aria-label="촬영" className="relative aspect-[10/9] w-full flex-none overflow-hidden rounded-[16px] border border-[#e5e5e5] bg-white [container-type:inline-size]">
+          {/* 물음표 묶음은 카드 전체의 가로·세로 가운데 */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={COVER} alt="" className="h-full w-full object-cover" />
-          <div aria-hidden className="absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/55 to-transparent" />
-          <Link href="/shoot" className="absolute bottom-3 left-1/2 flex min-w-11 -translate-x-1/2 flex-col items-center gap-2 text-sm font-bold text-white">
-            <span aria-hidden className="flex h-[68px] w-[68px] items-center justify-center rounded-full border-2 border-white">
-              <span className="h-[56px] w-[56px] rounded-full bg-white" />
-            </span>
+          <img src={MARKS} alt="" data-marks className="absolute left-1/2 top-1/2 w-[68cqw] -translate-x-1/2 -translate-y-1/2" />
+          {/* 셔터 윗부분이 가운데 물음표의 아래 점에 살짝 겹친다(묶음 아래 끝 = 카드 가운데 + 물음표 높이의 절반). */}
+          <Link href="/shoot" className="absolute left-1/2 flex min-w-11 -translate-x-1/2 flex-col items-center gap-[2.5cqw] text-sm font-bold text-black" style={{ top: "calc(45cqw + 34cqw * 702 / 1453 - 2cqw)" }}>
+            <span aria-hidden data-shutter className="block h-[19cqw] w-[19cqw] rounded-full border-[0.8cqw] border-black bg-white" />
             촬영 열기
           </Link>
         </section>

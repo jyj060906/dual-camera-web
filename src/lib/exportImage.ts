@@ -17,7 +17,7 @@ import {
 import { artOf, isCloud, type Sticker } from "./stickers";
 import { renderStrokes, type Stroke } from "./drawing";
 import { applyFisheye, type Fisheye } from "./fisheye";
-import { CLOUD_BORDER, CLOUD_PATH, CLOUD_TAIL, cloudImageBox } from "./cloud";
+import { CLOUD_BORDER, CLOUD_PATH, cloudImageBox, cloudTail } from "./cloud";
 import type { TextureId } from "@/components/textures";
 
 export const EXPORT_WIDTH = 1080;
@@ -431,7 +431,7 @@ export async function renderDualShot(input: ExportInput): Promise<HTMLCanvasElem
         ctx.restore();
       }
       if (st.tail) {
-        for (const c of CLOUD_TAIL) {
+        for (const c of cloudTail(st.tailAngle)) {
           ctx.beginPath();
           ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
           ctx.fill();
