@@ -1852,7 +1852,8 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
               ref={photoWrapRef}
               className="relative mx-auto flex-none"
               style={{
-                height: `min(${100 / stageAspect}cqw, calc(100cqh - 4rem - 11rem))`,
+                // 그리기는 옵션이 많아 사진을 조금 줄이고 아래 칸을 넓힌다(획은 사진 너비 기준이라 그대로다).
+                height: `min(${100 / stageAspect}cqw, calc(100cqh - 4rem - ${tab === "draw" ? "17rem" : "11rem"}))`,
                 aspectRatio: stageAspect,
                 transform: photoShift ? `translateY(${photoShift}px)` : undefined,
                 transition: "transform 150ms ease-out",

@@ -113,3 +113,9 @@ html[data-theme="dark"] .logo-dark { display: block; }
 html[data-hide-nav] [data-bottom-nav] {
   display: none;
 }
+
+/* 슬라이더: 손가락으로 잡기 쉽게 키우고, 끄는 동안 패널이 같이 스크롤되지 않게 한다. */
+input[type="range"] {
+  min-height: 2.25rem;
+  touch-action: none;
+}

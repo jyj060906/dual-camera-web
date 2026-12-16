@@ -67,8 +67,24 @@ function grainTile() {
   return grain;
 }
 
+// 획이 차지하는 영역(굵기·그림자 여유 포함). 이 안에서만 그려서 획이 많아도 느려지지 않는다.
+type Area = { x: number; y: number; w: number; h: number };
+function areaOf(s: Stroke, W: number, H: number): Area {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of s.points) {
+    x0 = Math.min(x0, p.x * W);
+    y0 = Math.min(y0, p.y * W);
+    x1 = Math.max(x1, p.x * W);
+    y1 = Math.max(y1, p.y * W);
+  }
+  const m = s.width * W * 1.2 + 4;
+  const x = Math.max(0, Math.floor(x0 - m));
+  const y = Math.max(0, Math.floor(y0 - m));
+  return { x, y, w: Math.min(W, Math.ceil(x1 + m)) - x, h: Math.min(H, Math.ceil(y1 + m)) - y };
+}
+
 // 획 하나를 빈 판에 불투명하게 그린다.
-function drawOne(ctx: CanvasRenderingContext2D, s: Stroke, W: number) {
+function drawOne(ctx: CanvasRenderingContext2D, s: Stroke, W: number, area: Area) {
   const w = Math.max(0.5, s.width * W);
   ctx.lineCap = ctx.lineJoin = "round";
   ctx.strokeStyle = s.color;
@@ -84,7 +100,7 @@ function drawOne(ctx: CanvasRenderingContext2D, s: Stroke, W: number) {
     pattern.setTransform(new DOMMatrix([k * 1.6, 0, 0, k * 1.6, 0, 0]));
     ctx.globalCompositeOperation = "destination-out";
     ctx.fillStyle = pattern;
-    ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    ctx.fillRect(area.x, area.y, area.w, area.h);
     ctx.globalCompositeOperation = "source-over";
   } else if (s.kind === "puffy") {
     // 그림자 → 어두운 가장자리 → 몸통 → 밝은 면 → 하이라이트
@@ -110,25 +126,41 @@ function drawOne(ctx: CanvasRenderingContext2D, s: Stroke, W: number) {
   }
 }
 
-// 모든 획을 W×H 투명 판에 순서대로 그린다. 지우개는 이 판(그린 선)만 지운다.
+// 획 하나를 따로 그릴 작업 판. 하나를 계속 다시 쓴다(움직일 때마다 새로 만들면 아이폰 메모리가 넘쳐 화면이 다시 열린다).
+let scratch: HTMLCanvasElement | null = null;
+
+// 판 위에 획 하나를 더한다. 지우개는 그 판(그린 선)만 지운다.
+export function addStroke(ctx: CanvasRenderingContext2D, s: Stroke) {
+  const { width: W, height: H } = ctx.canvas;
+  if (!s.points.length) return;
+  const area = areaOf(s, W, H);
+  if (area.w <= 0 || area.h <= 0) return;
+  scratch ??= document.createElement("canvas");
+  if (scratch.width !== W || scratch.height !== H) {
+    scratch.width = W;
+    scratch.height = H;
+  }
+  const t = scratch.getContext("2d")!;
+  t.save();
+  t.clearRect(area.x, area.y, area.w, area.h);
+  t.beginPath();
+  t.rect(area.x, area.y, area.w, area.h);
+  t.clip();
+  drawOne(t, s.kind === "eraser" ? { ...s, color: "#000000" } : s, W, area);
+  t.restore();
+  ctx.save();
+  ctx.globalCompositeOperation = s.kind === "eraser" ? "destination-out" : "source-over";
+  ctx.globalAlpha = s.kind === "eraser" ? 1 : s.opacity;
+  ctx.drawImage(scratch, area.x, area.y, area.w, area.h, area.x, area.y, area.w, area.h);
+  ctx.restore();
+}
+
+// 모든 획을 W×H 투명 판에 순서대로 그린다.
 export function renderStrokes(strokes: Stroke[], W: number, H: number, target?: HTMLCanvasElement): HTMLCanvasElement {
   const layer = target ?? document.createElement("canvas");
   layer.width = W;
   layer.height = H;
   const ctx = layer.getContext("2d")!;
-  const tmp = Object.assign(document.createElement("canvas"), { width: W, height: H });
-  const t = tmp.getContext("2d")!;
-  for (const s of strokes) {
-    if (!s.points.length) continue;
-    t.save();
-    t.clearRect(0, 0, W, H);
-    drawOne(t, s.kind === "eraser" ? { ...s, color: "#000000" } : s, W);
-    t.restore();
-    ctx.globalCompositeOperation = s.kind === "eraser" ? "destination-out" : "source-over";
-    ctx.globalAlpha = s.kind === "eraser" ? 1 : s.opacity;
-    ctx.drawImage(tmp, 0, 0);
-  }
-  ctx.globalAlpha = 1;
-  ctx.globalCompositeOperation = "source-over";
+  for (const s of strokes) addStroke(ctx, s);
   return layer;
 }
