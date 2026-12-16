@@ -10,6 +10,8 @@ import type { SendTarget } from "./ShootRoute";
 import { displayName } from "./Avatar";
 import { useRouter } from "next/navigation";
 import CloudArt from "./CloudArt";
+import CutoutMaker from "./CutoutMaker";
+import { styleCutout, type Cutout } from "@/lib/cutout";
 import PhotoPicker from "./PhotoPicker";
 import { CLOUD_W, CLOUD_ZOOM_MAX, moveCloudPhoto } from "@/lib/cloud";
 import { CATALOG, SHAPE_COLORS, STICKER_SIZE_MAX, STICKER_SIZE_MIN, artOf, isCloud, kindOf, labelOf, newSticker, type Sticker, type StickerKind } from "@/lib/stickers";
@@ -241,6 +243,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
   // 구름 사진: 사진을 고르는 중(새 구름이면 "new", 교체면 구름 id), 안쪽 사진 위치를 조정 중인 구름
   const [picking, setPicking] = useState<"new" | number | null>(null);
   const [adjustingCloud, setAdjustingCloud] = useState<number | null>(null);
+  const [cutting, setCutting] = useState(false); // 누끼 만들기 창
   // 지금 찍을 차례: 큰 사진이 비어 있으면 큰 사진, 아니면 작은 사진이다(다시 찍을 때도 같다).
   const slot: Slot = photos.big ? "small" : "big";
   // 각 사진을 어느 카메라로 찍었는지. 개인정보 점검에서 전면 사진(본인)의 얼굴은 제외하는 데 쓴다.
@@ -996,6 +999,24 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
     setStickers((all) => [...all, newSticker(id, art, all.length)]);
     setSelectedSticker(id);
     setSelectedText(null);
+  }
+  function addCutout(cutout: Cutout) {
+    const id = nextStickerId.current++;
+    // 여러 개를 붙여도 겹치지 않게 조금씩 비켜 놓는다.
+    const off = (stickers.filter((s) => s.cutout).length % 5) * 6;
+    setStickers((all) => [...all, { id, art: "cutout", x: 45 + off, y: 55 + off, size: 45, rotate: 0, color: "#ffffff", cutout }]);
+    setSelectedSticker(id);
+    setSelectedText(null);
+    setAdjustingCloud(null);
+    setCutting(false);
+  }
+  async function restyleCutout(st: Sticker, outline: boolean, shadow: boolean) {
+    if (!st.cutout) return;
+    try {
+      updateSticker(st.id, { cutout: await styleCutout(st.cutout, outline, shadow) });
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : "스티커를 바꾸지 못했어요.");
+    }
   }
   function placeCloudPhoto(p: { src: string; ratio: number }) {
     const photo = { src: p.src, ratio: p.ratio, x: 0, y: 0, zoom: 1 };
@@ -1824,8 +1845,8 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                   )}
                   {/* 스티커. 그려진 순서가 쌓인 순서다. 프레임 장식은 그려진 부분만 눌린다. */}
                   {stickers.map((st) => {
-                    const art = artOf(st.art, st.color, stageAspect);
-                    const frameArt = kindOf(st.art) === "frame" && !isCloud(st.art);
+                    const art = st.cutout ? { w: st.cutout.ratio, h: 1 } : artOf(st.art, st.color, stageAspect);
+                    const frameArt = !st.cutout && kindOf(st.art) === "frame" && !isCloud(st.art);
                     return (
                       <div
                         key={st.id}
@@ -1841,7 +1862,10 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                           pointerEvents: frameArt ? "none" : undefined,
                         }}
                       >
-                        {isCloud(st.art) ? <CloudArt photo={st.photo} tail={Boolean(st.tail)} /> : <StickerArt art={st.art} color={st.color} aspect={stageAspect} hit={frameArt} />}
+                        {st.cutout ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={st.cutout.src} alt="" draggable={false} className="block h-full w-full" />
+                        ) : isCloud(st.art) ? <CloudArt photo={st.photo} tail={Boolean(st.tail)} /> : <StickerArt art={st.art} color={st.color} aspect={stageAspect} hit={frameArt} />}
                       </div>
                     );
                   })}
@@ -1978,7 +2002,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                   stickers
                     .filter((st) => st.id === selectedSticker)
                     .map((st) => {
-                      const art = artOf(st.art, st.color, stageAspect);
+                      const art = st.cutout ? { w: st.cutout.ratio, h: 1 } : artOf(st.art, st.color, stageAspect);
                       return (
                         <div
                           key={st.id}
@@ -2121,12 +2145,17 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
           <div className="min-h-0 flex-1 overflow-y-auto border-t px-4 py-3">
           {tab === "sticker" && (
             <div className="flex flex-col gap-3 text-sm">
+              <button type="button" onClick={() => setCutting(true)} className="h-11 flex-none rounded-full bg-foreground font-bold text-background">
+                누끼 만들기
+              </button>
               <div role="tablist" aria-label="스티커 종류" className="flex gap-2">
                 {(
                   [
                     ["pixel", "픽셀"],
                     ["shape", "도형"],
                     ["frame", "프레임"],
+                    ["face", "표정"],
+                    ["item", "소품"],
                   ] as const
                 ).map(([id, label]) => (
                   <button
@@ -2135,13 +2164,16 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                     role="tab"
                     aria-selected={stickerKind === id}
                     onClick={() => setStickerKind(id)}
-                    className={`h-11 flex-1 rounded-full border font-bold ${stickerKind === id ? "bg-foreground text-background" : ""}`}
+                    className={`h-11 flex-1 whitespace-nowrap rounded-full border text-[13px] font-bold ${stickerKind === id ? "bg-foreground text-background" : ""}`}
                   >
                     {label}
                   </button>
                 ))}
               </div>
-              <div className="hscroll flex gap-2 pb-1">
+              <div
+                // 표정·소품은 개수가 많아 여러 줄로 모두 보여 준다.
+                className={stickerKind === "face" ? "grid grid-cols-3 gap-2" : stickerKind === "item" ? "grid grid-cols-4 gap-2" : "hscroll flex gap-2 pb-1"}
+              >
                 {CATALOG[stickerKind].map((c) => (
                   <button
                     key={c.art}
@@ -2149,11 +2181,17 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                     onClick={() => addSticker(c.art)}
                     aria-label={`${c.label} 붙이기`}
                     title={c.label}
-                    className="flex h-16 w-16 flex-none items-center justify-center rounded-[12px] border bg-[#8a8a8a] p-2"
+                    className={`flex flex-none items-center justify-center rounded-[12px] border p-2 ${stickerKind === "face" ? "h-12 bg-white" : "h-16 bg-[#8a8a8a]"} ${stickerKind === "face" || stickerKind === "item" ? "w-full" : "w-16"}`}
                   >
+                    {stickerKind === "face" || stickerKind === "item" ? (
+                      <span className="flex h-full w-full items-center justify-center [&>*]:max-h-full [&>*]:max-w-full">
+                        <StickerArt art={c.art} color="#ffffff" aspect={3 / 4} />
+                      </span>
+                    ) : (
                     <span className="block max-h-full w-full" style={isCloud(c.art) ? { aspectRatio: "100 / 66", width: "100%" } : { aspectRatio: stickerKind === "frame" ? "3 / 4" : "1", width: stickerKind === "frame" ? "36px" : "100%" }}>
                       {isCloud(c.art) ? <CloudArt tail /> : <StickerArt art={c.art} color={stickerKind === "shape" ? SHAPE_COLORS[0] : "#ffffff"} aspect={3 / 4} />}
                     </span>
+                    )}
                   </button>
                 ))}
               </div>
@@ -2162,6 +2200,26 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                 if (!st) return <p className="text-xs text-zinc-500">도안을 누르면 사진에 붙어요. 붙인 것을 눌러 옮기고, 두 손가락이나 손잡이로 크기·방향을 바꿔요.</p>;
                 return (
                   <>
+                    {st.cutout && (
+                      <div className="grid grid-cols-2 gap-2">
+                        {(
+                          [
+                            ["outline", "흰 테두리"],
+                            ["shadow", "그림자"],
+                          ] as const
+                        ).map(([key, label]) => (
+                          <button
+                            key={key}
+                            type="button"
+                            aria-pressed={st.cutout![key]}
+                            onClick={() => void restyleCutout(st, key === "outline" ? !st.cutout!.outline : st.cutout!.outline, key === "shadow" ? !st.cutout!.shadow : st.cutout!.shadow)}
+                            className={`h-11 border font-bold ${st.cutout![key] ? "bg-foreground text-background" : ""}`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     {isCloud(st.art) && st.photo && (
                       <>
                         <div className="grid grid-cols-2 gap-2">
@@ -2201,7 +2259,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                         </label>
                       </>
                     )}
-                    {kindOf(st.art) !== "pixel" && !isCloud(st.art) && (
+                    {(kindOf(st.art) === "shape" || kindOf(st.art) === "frame") && !st.cutout && !isCloud(st.art) && (
                       <div role="group" aria-label="색" className="flex items-center gap-2">
                         <span className="w-10 flex-none">색</span>
                         {SHAPE_COLORS.map((c) => (
@@ -2536,6 +2594,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
           )}
         </div>
       )}
+      {editing && cutting && <CutoutMaker onAdd={addCutout} onClose={() => setCutting(false)} />}
       {editing && picking !== null && (
         <div role="dialog" aria-label="구름에 넣을 사진" className="fixed inset-0 z-30 overflow-y-auto bg-background px-4 pb-8">
           <div className="mx-auto max-w-md">

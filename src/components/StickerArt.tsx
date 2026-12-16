@@ -3,6 +3,8 @@ import { artOf } from "@/lib/stickers";
 // 도안 하나를 상자에 꽉 차게 그린다. hit이면 그려진 부분만 눌린다(프레임 장식의 빈 곳은 사진이 눌리게).
 export default function StickerArt({ art, color, aspect, hit }: { art: string; color: string; aspect: number; hit?: boolean }) {
   const a = artOf(art, color, aspect);
+  // eslint-disable-next-line @next/next/no-img-element
+  if (a.image) return <img src={a.image} alt="" draggable={false} className="block h-full w-full object-contain" />;
   return (
     <svg viewBox={`0 0 ${a.w} ${a.h}`} className="block h-full w-full overflow-visible" aria-hidden style={hit ? { pointerEvents: "none" } : undefined}>
       {a.paths.map((p, i) => (

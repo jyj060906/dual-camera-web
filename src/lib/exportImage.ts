@@ -369,6 +369,18 @@ export async function renderDualShot(input: ExportInput): Promise<HTMLCanvasElem
 
   // 스티커(글자 아래). 화면과 같이 가운데 위치 → 회전 → 너비 순서로 놓는다.
   for (const st of input.stickers) {
+    if (st.cutout) {
+      // 누끼: 화면에 보이는 그 그림(테두리·그림자 포함)을 같은 가운데·너비·회전으로 그린다.
+      const img = await loadImage(st.cutout.src);
+      const w = (st.size / 100) * W;
+      const h = w / st.cutout.ratio;
+      ctx.save();
+      ctx.translate((st.x / 100) * W, (st.y / 100) * H);
+      ctx.rotate((st.rotate * Math.PI) / 180);
+      ctx.drawImage(img, -w / 2, -h / 2, w, h);
+      ctx.restore();
+      continue;
+    }
     const art = artOf(st.art, st.color, W / H);
     const unit = ((st.size / 100) * W) / art.w;
     ctx.save();
@@ -399,6 +411,8 @@ export async function renderDualShot(input: ExportInput): Promise<HTMLCanvasElem
           ctx.fill();
         }
       }
+    } else if (art.image) {
+      ctx.drawImage(await loadImage(art.image), 0, 0, art.w, art.h);
     } else {
       for (const path of art.paths) {
         ctx.fillStyle = path.fill;
