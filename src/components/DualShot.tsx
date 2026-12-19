@@ -212,7 +212,7 @@ const RING = 0; // 시안처럼 사진이 화면 폭에 꽉 차게 보인다(빈
 const STAGE_PCT = 100 / (1 + 2 * RING); // 보이는 편집 영역 대비 사진 틀의 크기(%)
 const STAGE_OFFSET_PCT = (RING / (1 + 2 * RING)) * 100; // 사진 틀의 왼쪽·위 위치(%)
 
-// 편집 도구. 사진 오른쪽 가장자리의 세로 막대에 아이콘으로 둔다(맨 위가 T). 저장·게시는 위쪽 "게시" 버튼으로 들어간다.
+// 편집 도구. 사진 아래 가로 줄에 아이콘과 이름으로 둔다(맨 앞이 T). 저장·게시는 위쪽 "게시" 버튼으로 들어간다.
 // 텍스트(T)는 패널이 아니라 사진 위에서 바로 입력하는 모드를 연다. 나머지는 아래에 패널이 열린다.
 const TOOLS = [
   { id: "text", label: "텍스트", Icon: TextIcon },
@@ -2259,37 +2259,6 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                 )}
               </div>
 
-              {/* 오른쪽 가장자리 세로 도구 막대. 맨 위가 T(텍스트)이고, 글자를 입력하는 동안에는 숨긴다. */}
-              {editingText === null && !drawingOn && (
-                <div role="toolbar" aria-label="편집 도구" aria-orientation="vertical" className="absolute right-2 top-2 z-30 flex max-h-[calc(100%-1rem)] flex-col gap-1 overflow-y-auto rounded-xl bg-black/35 p-1 backdrop-blur-sm">
-                  {TOOLS.map(({ id, label, Icon }) => (
-                    <button
-                      key={id}
-                      type="button"
-                      aria-label={label}
-                      title={label}
-                      aria-pressed={id === "text" ? undefined : tab === id}
-                      onClick={() => {
-                        if (id === "text") {
-                          // 패널을 닫고, 사진 위에 새 글자를 만들어 바로 입력한다.
-                          setTab(null);
-                          addText();
-                        } else {
-                          if (id === "draw") {
-                            setSelectedText(null);
-                            setSelectedSticker(null);
-                          }
-                          setTab((cur) => (cur === id ? null : id));
-                        }
-                      }}
-                      className={`flex h-11 w-11 items-center justify-center rounded-lg ${tab === id ? "bg-white text-black shadow-sm" : "text-white/90"}`}
-                    >
-                      <Icon className="h-5 w-5" />
-                    </button>
-                  ))}
-                </div>
-              )}
-
               {view.scale > 1 && !drawingOn && (
                 <button type="button" onClick={() => setZoomView(NO_ZOOM)} className="absolute left-2 top-2 z-30 h-11 rounded-full bg-black/60 px-4 text-sm font-bold text-white">
                   화면 맞춤 {view.scale.toFixed(1)}×
@@ -2303,6 +2272,37 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                 </div>
               )}
             </div>
+
+          {/* 사진 아래 가로 도구 줄: 아이콘 위, 이름 아래. 옆으로 밀어서 모두 볼 수 있다. 글자를 입력하거나 그리는 동안에는 숨긴다. */}
+          {editingText === null && !drawingOn && (
+            <div role="toolbar" aria-label="편집 도구" className="hscroll flex flex-none gap-1 px-2 py-2">
+              {TOOLS.map(({ id, label, Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-label={label}
+                  aria-pressed={id === "text" ? undefined : tab === id}
+                  onClick={() => {
+                    if (id === "text") {
+                      // 패널을 닫고, 사진 위에 새 글자를 만들어 바로 입력한다.
+                      setTab(null);
+                      addText();
+                    } else {
+                      if (id === "draw") {
+                        setSelectedText(null);
+                        setSelectedSticker(null);
+                      }
+                      setTab((cur) => (cur === id ? null : id));
+                    }
+                  }}
+                  className={`flex h-14 min-w-16 flex-1 flex-none flex-col items-center justify-center gap-1 rounded-xl text-[11px] ${tab === id ? "bg-foreground font-bold text-background" : "text-foreground"}`}
+                >
+                  <Icon className="h-6 w-6" />
+                  <span className="whitespace-nowrap">{label}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
           {tab !== null && editingText === null && (
           <div ref={panelRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t px-4 py-3">
