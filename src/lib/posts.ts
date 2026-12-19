@@ -167,12 +167,3 @@ export async function setPostVisibility(postId: string, visibility: Visibility):
   }
   if (!res.data?.length) throw new Error("바꿀 수 없는 게시물이에요.");
 }
-
-// 발견 피드: 친구가 아닌 사람의 전체 공개 게시물을 최신순으로 가져온다. 내 글과 친구의 글은 홈에서 보므로 뺀다.
-// 누구 글이 읽히는지는 DB 규칙이 정한다(전체 공개 글은 누구나 읽는다).
-export async function listDiscoverFeed(me: string, friendIds: ReadonlySet<string>, limit = 60): Promise<Post[]> {
-  const rows = await readPosts((columns) =>
-    getSupabase().from("posts").select(columns).eq("visibility", "public").neq("author", me).order("created_at", { ascending: false }).limit(limit),
-  );
-  return toPosts(rows.filter((r) => !r.author || !friendIds.has(r.author)));
-}
