@@ -1,20 +1,18 @@
 @import "tailwindcss";
 
-/* 디자인 기준: @Camera? 새 시안(회색 배경·민트 포인트·둥근 모서리). 색·글꼴·선은 여기서 한 번에 정한다. */
+/* 디자인 기준: feed-app 시안(흑백 미니멀). 색·글꼴·선은 여기서 한 번에 정한다. */
 :root {
   --black: #000000;
   --white: #ffffff;
   --gray-text: #555555;
   --gray-off: #767676;
   --gray-line: #e2e2e2;
-  --gray-soft: #e9e6e6;
+  --gray-soft: #f2f2f2;
   --gap: 3px;
-  --sel-bg: #e9e6e6; /* 선택된 버튼: 라이트는 연회색 바탕, 다크는 흰 바탕에 검은 글자 */
+  --sel-bg: #f2f2f2; /* 선택된 버튼: 라이트는 연회색 바탕, 다크는 흰 바탕에 검은 글자 */
   --sel-ink: #000000;
-  --background: #f4f2f2; /* 새 시안: 부드러운 회색 배경 */
+  --background: var(--white);
   --foreground: var(--black);
-  --mint: #b5ead7; /* 포인트 색: 선택된 탭·알림 칩 등 */
-  --mint-ink: #000000;
 }
 
 /* 다크 테마: 순수 검정(#000)과 흰색(#fff)만 쓴다. 선택된 것은 흰 바탕에 검은 글자로 뒤집힌다.
@@ -27,8 +25,6 @@ html[data-theme="dark"] {
   --gray-line: #ffffff;
   --gray-soft: #000000;
   --sel-bg: #ffffff;
-  --mint: #b5ead7;
-  --mint-ink: #000000;
   --background: #000000;
   --foreground: #ffffff;
   color-scheme: dark;
@@ -40,22 +36,21 @@ html[data-theme="dark"] {
   --color-soft: var(--gray-soft);
   --color-sel: var(--sel-bg);
   --color-sel-ink: var(--sel-ink);
-  --color-mint: var(--mint);
   --color-gray-off: var(--gray-off);
   --font-sans: var(--font-anton), var(--font-noto-sans-kr), sans-serif;
   --font-mono: var(--font-geist-mono);
 }
 
 @theme {
-  /* 새 시안(2026-12-19): 둥근 모서리 */
-  --radius-xs: 6px;
-  --radius-sm: 10px;
-  --radius-md: 14px;
-  --radius-lg: 18px;
-  --radius-xl: 22px;
-  --radius-2xl: 28px;
-  --radius-3xl: 32px;
-  --radius-4xl: 40px;
+  /* 시안은 직각 모서리. rounded-full(원형 아바타 등)은 그대로 쓴다. */
+  --radius-xs: 0;
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --radius-xl: 0;
+  --radius-2xl: 0;
+  --radius-3xl: 0;
+  --radius-4xl: 0;
 
   /* 강조색(분홍)을 흑백으로 바꾼다. 라이트는 검정, 다크는 흰색이다. */
   --color-pink-50: var(--gray-soft);

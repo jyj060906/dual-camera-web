@@ -71,7 +71,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#f4f2f2",
+  themeColor: "#ffffff",
   // 입력창을 누를 때 iOS Safari가 화면을 멋대로 확대하지 않게 한다. 사진의 두 손가락 확대는 앱이 직접 처리한다.
   maximumScale: 1,
 };
