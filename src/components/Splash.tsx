@@ -15,7 +15,7 @@ export default function Splash() {
           position: "fixed",
           inset: 0,
           zIndex: 2147483000,
-          background: "#ffffff",
+          background: "#f4f2f2",
           color: "#000000",
           display: "flex",
           flexDirection: "column",
@@ -31,12 +31,17 @@ export default function Splash() {
           height={SPLASH_LOGO_SIZE.height}
           style={{ display: "block", width: 162, height: "auto", maxWidth: "60vw" }}
         />
+        <p style={{ position: "absolute", left: 0, right: 0, bottom: "24%", margin: 0, textAlign: "center", font: "400 14px/18px sans-serif" }}>
+          two lenses,
+          <br />
+          more perspectives.
+        </p>
         <div id="splash-retry" hidden style={{ position: "absolute", left: 0, right: 0, bottom: "18%", textAlign: "center", font: "500 15px sans-serif" }}>
           <p style={{ margin: "0 0 12px" }}>시작이 오래 걸리고 있어요.</p>
           <button
             id="splash-retry-btn"
             type="button"
-            style={{ height: 44, padding: "0 24px", background: "#000", color: "#fff", border: 0, font: "700 15px sans-serif" }}
+            style={{ height: 44, padding: "0 24px", background: "#000", color: "#fff", border: 0, borderRadius: 22, font: "700 15px sans-serif" }}
           >
             다시 시도
           </button>

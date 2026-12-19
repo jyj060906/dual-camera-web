@@ -3,52 +3,59 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/auth";
-import { CameraIcon, GridIcon, HomeIcon } from "./icons";
+import { BellIcon, DualIcon, HomeIcon, SparkleIcon, UserIcon } from "./icons";
 import { useNewComments } from "./useNewComments";
+import { useRequestCount } from "./useRequestCount";
 
-// 하단 탭 3개: 홈 / 촬영 / feed. 로그인 화면과 주고받기 화면에서는 보이지 않는다.
+// 하단 탭 5개: 홈 / 발견 / 듀얼 촬영(가운데 민트 알약) / 알림 / 프로필. 로그인 화면과 주고받기 화면에서는 보이지 않는다.
 const HIDDEN = ["/login", "/auth", "/exchange"];
 
 export default function BottomNav() {
   const pathname = usePathname();
   const { user } = useAuth();
-  // 내 게시물에 새 댓글이 달렸고 아직 '나' 화면을 보지 않았으면 '나' 탭에 점을 단다.
-  const newComment = useNewComments(user?.id ?? null, pathname === "/me");
+  const userId = user?.id ?? null;
+  // 알림 탭의 점: 아직 확인하지 않은 새 댓글이나 받은 친구 요청이 있을 때.
+  const newComment = useNewComments(userId, pathname === "/notifications");
+  const requests = useRequestCount(userId);
   if (HIDDEN.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return null;
 
-  const isHome = pathname === "/" || pathname.startsWith("/friends") || pathname === "/decorate";
-  const isShoot = pathname === "/shoot";
-  const isFeed = ["/me", "/profile"].some((p) => pathname === p || pathname.startsWith(`${p}/`));
-  // 선택된 탭은 채운 아이콘과 굵은 글자로 구분한다.
-  const item = (on: boolean) => `flex h-16 min-w-11 flex-1 flex-col items-center justify-center gap-1 text-xs ${on ? "font-extrabold" : "font-medium"}`;
+  const under = (...bases: string[]) => bases.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+  const isHome = pathname === "/" || under("/friends", "/decorate");
+  const isDiscover = under("/discover");
+  const isShoot = under("/shoot");
+  const isNotice = under("/notifications");
+  const isMe = under("/me", "/profile", "/settings", "/u");
+  const hasNotice = !isNotice && (newComment || requests > 0);
+  const item = (on: boolean) => `flex h-12 min-w-11 flex-1 flex-col items-center justify-center ${on ? "text-foreground" : "text-gray-off"}`;
 
   return (
     <>
       {/* 고정된 탭이 내용을 가리지 않도록 자리를 비워 둔다 */}
-      <div aria-hidden data-bottom-nav className="h-[calc(4rem+env(safe-area-inset-bottom))] flex-none" />
+      <div aria-hidden data-bottom-nav className="h-[calc(4.5rem+env(safe-area-inset-bottom))] flex-none" />
       <nav aria-label="주요 메뉴" data-bottom-nav className="fixed inset-x-0 bottom-0 z-20 bg-background pb-[env(safe-area-inset-bottom)]">
-        <div className="mx-auto flex max-w-md items-stretch">
-          <Link href="/" className={item(isHome)} aria-current={isHome ? "page" : undefined}>
-            <HomeIcon filled={isHome} />
-            홈
+        <div className="mx-auto flex max-w-md items-center px-3 pt-2.5">
+          <Link href="/" aria-label="홈" className={item(isHome)} aria-current={isHome ? "page" : undefined}>
+            <HomeIcon className="h-[26px] w-[26px]" filled={isHome} />
           </Link>
-          <Link href="/shoot" className={item(isShoot)} aria-current={isShoot ? "page" : undefined}>
-            <CameraIcon filled={isShoot} />
-            촬영
+          <Link href="/discover" aria-label="발견" className={item(isDiscover)} aria-current={isDiscover ? "page" : undefined}>
+            <SparkleIcon className="h-[26px] w-[26px]" filled={isDiscover} />
           </Link>
-          <Link href="/me" className={item(isFeed)} aria-current={isFeed ? "page" : undefined}>
+          <Link
+            href="/shoot"
+            aria-label="듀얼 촬영"
+            aria-current={isShoot ? "page" : undefined}
+            className="flex h-11 w-14 flex-none items-center justify-center rounded-[22px] bg-mint text-black"
+          >
+            <DualIcon className="h-[26px] w-[26px]" />
+          </Link>
+          <Link href="/notifications" aria-label={hasNotice ? "알림, 새 알림 있음" : "알림"} className={item(isNotice)} aria-current={isNotice ? "page" : undefined}>
             <span className="relative">
-              <GridIcon filled={isFeed} />
-              {newComment && (
-                <span
-                  role="status"
-                  aria-label="내 게시물에 새 댓글이 있어요"
-                  className="absolute -right-1 -top-0.5 h-2 w-2 rounded-full"
-                  style={{ background: "var(--foreground)" }}
-                />
-              )}
+              <BellIcon className="h-[26px] w-[26px]" filled={isNotice} />
+              {hasNotice && <span role="status" aria-label="새 알림이 있어요" className="absolute -right-0.5 top-0 h-2 w-2 rounded-full bg-foreground" />}
             </span>
-            <span style={{ fontFamily: "var(--font-noto-sans-kr), sans-serif" }}>feed</span>
+          </Link>
+          <Link href="/me" aria-label="프로필" className={item(isMe)} aria-current={isMe ? "page" : undefined}>
+            <UserIcon className="h-[26px] w-[26px]" filled={isMe} />
           </Link>
         </div>
       </nav>

@@ -1,7 +1,7 @@
 "use client";
 
-// 앱 전체에서 쓰는 탭 전환. 같은 너비로 나란히 놓고 전체를 검은 테두리로 감싼다.
-// 선택된 탭은 검은 배경 + 흰 글씨 + 굵게, 선택 안 된 탭은 흰 배경 + 검은 글씨다.
+// 앱 전체에서 쓰는 탭 전환. 같은 너비로 나란히 놓은 둥근 알약 모양이다.
+// 선택된 탭은 검은 알약 + 흰 글씨 + 굵게, 선택 안 된 탭은 투명 + 검은 글씨다.
 export default function Tabs<T extends string>({
   tabs,
   value,
@@ -17,10 +17,10 @@ export default function Tabs<T extends string>({
     <div
       role="tablist"
       aria-label={label}
-      className="grid border border-black text-sm"
+      className="grid gap-1 rounded-full bg-soft p-1 text-sm"
       style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
     >
-      {tabs.map((t, i) => {
+      {tabs.map((t) => {
         const on = value === t.id;
         return (
           <button
@@ -29,8 +29,8 @@ export default function Tabs<T extends string>({
             role="tab"
             aria-selected={on}
             onClick={() => onChange(t.id)}
-            className={`h-11 px-1 ${i > 0 ? "border-l border-black" : ""} ${
-              on ? "bg-foreground font-bold text-background" : "bg-background font-normal text-foreground"
+            className={`h-11 rounded-full px-1 ${
+              on ? "bg-foreground font-bold text-background" : "bg-transparent font-normal text-foreground"
             }`}
           >
             {t.label}

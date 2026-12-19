@@ -175,3 +175,33 @@ export const PenIcon = ({ className }: IconProps) => (
     <path d="M4 20l1.2-4.4L16 4.8a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.4 18.8zM14 7l3 3" />
   </Svg>
 );
+
+// 발견(네 꼭짓점 반짝임). 선택되면 채운다.
+export const SparkleIcon = ({ className, filled }: TabIconProps) => (
+  <Svg className={className}>
+    <path d="M12 3c.8 5 2.2 6.4 7 9-4.8 2.6-6.2 4-7 9-.8-5-2.2-6.4-7-9 4.8-2.6 6.2-4 7-9z" fill={filled ? "currentColor" : "none"} />
+  </Svg>
+);
+
+// 알림(종). 선택되면 채운다.
+export const BellIcon = ({ className, filled }: TabIconProps) => (
+  <Svg className={className}>
+    <path d="M6 17v-6a6 6 0 0 1 12 0v6l1.5 2h-15zM10 21.5h4" fill={filled ? "currentColor" : "none"} />
+  </Svg>
+);
+
+// 프로필(사람). 선택되면 머리를 채운다.
+export const UserIcon = ({ className, filled }: TabIconProps) => (
+  <Svg className={className}>
+    <circle cx="12" cy="8" r="4" fill={filled ? "currentColor" : "none"} />
+    <path d="M4.5 21c.6-4.2 3.6-6.2 7.5-6.2s6.9 2 7.5 6.2" />
+  </Svg>
+);
+
+// 듀얼 촬영(세로 둥근 사각형 둘)
+export const DualIcon = ({ className }: IconProps) => (
+  <Svg className={className}>
+    <rect x="3" y="5" width="7.5" height="14" rx="3.5" />
+    <rect x="13.5" y="5" width="7.5" height="14" rx="3.5" />
+  </Svg>
+);

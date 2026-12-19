@@ -118,3 +118,24 @@ export async function countNewCommentsOnMine(userId: string, since: string): Pro
   if (res.error) throw new Error(res.error.message);
   return res.count ?? 0;
 }
+
+export type CommentNotice = { id: string; postId: string; userId: string; content: string; createdAt: string };
+
+// 내 게시물에 다른 사람이 단 댓글을 최신순으로 가져온다. 알림 화면에 쓴다.
+export async function listCommentsOnMine(userId: string, limit = 30): Promise<CommentNotice[]> {
+  const res = await getSupabase()
+    .from("post_comments")
+    .select("id, post_id, user_id, content, created_at, posts!inner(author)")
+    .eq("posts.author", userId)
+    .neq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (res.error) throw new Error(res.error.message);
+  return (res.data as { id: string; post_id: string; user_id: string; content: string; created_at: string }[]).map((r) => ({
+    id: r.id,
+    postId: r.post_id,
+    userId: r.user_id,
+    content: r.content,
+    createdAt: r.created_at,
+  }));
+}

@@ -17,7 +17,7 @@ export function readTheme(): Theme {
 function apply(t: Theme) {
   document.documentElement.dataset.theme = t;
   const meta = document.querySelector('meta[name="theme-color"]');
-  meta?.setAttribute("content", t === "dark" ? "#000000" : "#ffffff");
+  meta?.setAttribute("content", t === "dark" ? "#000000" : "#f4f2f2");
 }
 
 const CHANGED = "ac-theme-changed";
