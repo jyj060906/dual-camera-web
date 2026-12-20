@@ -1,6 +1,5 @@
-// 사진 속 개인정보 점검. 위치는 인식 도구(MediaPipe 얼굴 인식, Tesseract.js 글자 인식)가 찾는다.
+// 사진 속 개인정보 글자 점검. 위치는 인식 도구(Tesseract.js 글자 인식)가 찾는다. 얼굴은 찾거나 가리지 않는다(2026-12-20 제거).
 // 사진은 기기 밖으로 나가지 않는다. 인식에 쓰는 모델 파일만 처음 한 번 인터넷에서 내려받는다.
-import type { FaceDetector } from "@mediapipe/tasks-vision";
 import type { Worker as OcrWorker } from "tesseract.js";
 
 export type Slot = "big" | "small";
@@ -18,28 +17,6 @@ export type Region = {
   /** true면 개인정보일 가능성이 커서 가리기를 미리 골라 둔다. false면 사용자가 정한다. */
   likely: boolean;
 };
-
-// MediaPipe 모델과 실행 파일은 공식 배포 주소에서 받는다.
-const MEDIAPIPE_WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm";
-const FACE_MODEL =
-  "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite";
-
-let faceDetector: Promise<FaceDetector> | null = null;
-function getFaceDetector(): Promise<FaceDetector> {
-  faceDetector ??= (async () => {
-    const { FaceDetector, FilesetResolver } = await import("@mediapipe/tasks-vision");
-    const files = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM);
-    return FaceDetector.createFromOptions(files, {
-      baseOptions: { modelAssetPath: FACE_MODEL, delegate: "CPU" },
-      runningMode: "IMAGE",
-      minDetectionConfidence: 0.5,
-    });
-  })().catch((e) => {
-    faceDetector = null; // 실패하면 다음에 다시 시도할 수 있게 비운다
-    throw e;
-  });
-  return faceDetector;
-}
 
 let ocrWorker: Promise<OcrWorker> | null = null;
 function getOcrWorker(): Promise<OcrWorker> {
@@ -83,32 +60,12 @@ export function classifyText(text: string): { label: string; likely: boolean } |
 export type ScanOptions = {
   slot: Slot;
   src: string;
-  /** 얼굴을 찾을지. 전면 사진의 얼굴은 본인이라 찾지 않는다. */
-  faces: boolean;
-  onStep?: (step: "face" | "text") => void;
+  onStep?: (step: "text") => void;
 };
 
-export async function scanPhoto({ slot, src, faces, onStep }: ScanOptions): Promise<Region[]> {
+export async function scanPhoto({ slot, src, onStep }: ScanOptions): Promise<Region[]> {
   const img = await loadImage(src);
   const out: Region[] = [];
-
-  if (faces) {
-    onStep?.("face");
-    const det = await getFaceDetector();
-    const res = det.detect(img);
-    res.detections.forEach((d, i) => {
-      const b = d.boundingBox;
-      if (!b) return;
-      out.push({
-        id: `${slot}-face-${i}`,
-        slot,
-        kind: "face",
-        box: { x: b.originX, y: b.originY, w: b.width, h: b.height },
-        label: "얼굴",
-        likely: false,
-      });
-    });
-  }
 
   onStep?.("text");
   const worker = await getOcrWorker();

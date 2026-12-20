@@ -2,7 +2,9 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { TextureLayers, type TextureId } from "./textures";
-import { AdjustIcon, CropIcon, FilterIcon, FrameIcon, PenIcon, ResizeIcon, StickerIcon, TextIcon } from "./icons";
+import { AdjustIcon, CropIcon, FilterIcon, FrameIcon, MatchIcon, PenIcon, ResizeIcon, StickerIcon, TextIcon } from "./icons";
+import { SLOT_NAME, matchPhotos, type MatchReport } from "@/lib/colorMatch";
+import { analyzeQuality, brightenTo } from "@/lib/quality";
 import PostScreen from "./PostScreen";
 import StickerArt from "./StickerArt";
 import FisheyeLayer from "./FisheyeLayer";
@@ -218,6 +220,7 @@ const TOOLS = [
   { id: "text", label: "텍스트", Icon: TextIcon },
   { id: "sticker", label: "스티커", Icon: StickerIcon },
   { id: "draw", label: "그리기", Icon: PenIcon },
+  { id: "match", label: "색감 매칭", Icon: MatchIcon },
   { id: "filter", label: "필터", Icon: FilterIcon },
   { id: "adjust", label: "보정", Icon: AdjustIcon },
   { id: "layout", label: "테두리", Icon: FrameIcon },
@@ -225,7 +228,7 @@ const TOOLS = [
   { id: "crop", label: "사진 자르기", Icon: CropIcon },
 ] as const;
 
-type TabId = "draw" | "sticker" | "filter" | "adjust" | "layout" | "size" | "crop" | "save";
+type TabId = "match" | "draw" | "sticker" | "filter" | "adjust" | "layout" | "size" | "crop" | "save";
 
 // 손가락 탭·쓸기의 시간 간격을 잴 때 쓴다. 터치 이벤트 안에서만 부른다.
 const nowMs = () => Date.now();
@@ -286,11 +289,11 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
   const [fisheye, setFisheye] = useState<Fisheye>(NO_FISHEYE);
   // 지금 찍을 차례: 큰 사진이 비어 있으면 큰 사진, 아니면 작은 사진이다(다시 찍을 때도 같다).
   const slot: Slot = photos.big ? "small" : "big";
-  // 각 사진을 어느 카메라로 찍었는지. 개인정보 점검에서 전면 사진(본인)의 얼굴은 제외하는 데 쓴다.
-  const [facings, setFacings] = useState<Record<Slot, Facing>>({ big: "environment", small: "user" });
   // 개인정보 점검: 점검 중인지, 모자이크 전 원본
   const [checking, setChecking] = useState(false);
   const [originals, setOriginals] = useState<Record<Slot, string> | null>(null);
+  // AI 색감 매칭 결과: 보정 전·후 사진과 분석 내용. on이 true이면 보정 후 사진을 쓴다.
+  const [match, setMatch] = useState<{ report: MatchReport; before: Record<Slot, string>; after: Record<Slot, string>; on: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cameraErr, setCameraErr] = useState<CameraProblem | null>(null);
   const [retryCount, setRetryCount] = useState(0);
@@ -563,7 +566,6 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
     const url = canvas.toDataURL("image/jpeg", 0.92);
     setPhotos((p) => ({ ...p, [slot]: url }));
     if (slot === "big") setShotAt(new Date().toISOString());
-    setFacings((f) => ({ ...f, [slot]: facing }));
     setRatio((r) => ({ ...r, [slot]: sw / sh }));
     const other: Slot = slot === "big" ? "small" : "big";
     // 다음 사진은 반대쪽 카메라가 기본이다(바꾸려면 전환 버튼).
@@ -621,11 +623,12 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
     setConfirmed(false); // 다시 찍은 뒤에는 확인 화면부터 다시 본다
     setChecking(false);
     setOriginals(null);
+    setMatch(null);
   }
 
   function swap() {
+    setMatch(null);
     setPhotos((p) => ({ big: p.small, small: p.big }));
-    setFacings((f) => ({ big: f.small, small: f.big }));
     setAdjust((a) => ({ big: a.small, small: a.big }));
     setFilters((f) => ({ big: f.small, small: f.big }));
     setTextures((t) => ({ big: t.small, small: t.big }));
@@ -1754,7 +1757,6 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
       {bothTaken && !confirmed && checking && (
         <PrivacyCheck
           photos={{ big: photos.big!, small: photos.small! }}
-          facings={facings}
           onDone={(r) => {
             // 흔들린 사진을 다시 찍기로 했으면 촬영으로 돌아간다.
             if (r.retake.length > 0) {
@@ -1762,19 +1764,44 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
               setChecking(false);
               return;
             }
-            setOriginals({ big: photos.big!, small: photos.small! });
-            setPhotos(r.photos);
-            // 어두운 사진은 편집기의 밝기 값으로 올린다(원본은 그대로이고 보정 탭에서 되돌릴 수 있다).
-            setAdjust((a) => {
-              const next = { ...a };
-              for (const sl of ["big", "small"] as Slot[]) {
-                const v = r.brighten[sl];
-                if (v !== undefined) next[sl] = { ...a[sl], brightness: v };
+            // 두 사진의 색감을 기기 안에서 분석해 자동으로 맞춘다(실패하면 보정 없이 계속한다). 끝날 때까지 점검 화면의 "적용하는 중"이 보인다.
+            void (async () => {
+              let out = r.photos;
+              let result: Awaited<ReturnType<typeof matchPhotos>> | null = null;
+              try {
+                result = await matchPhotos(r.photos);
+                if (result.changed) out = result.matched;
+              } catch (e) {
+                console.warn("색감 매칭 실패", e);
               }
-              return next;
-            });
-            setChecking(false);
-            setConfirmed(true);
+              // 어두운 사진 밝게 하기는 색감을 맞춘 사진을 기준으로 다시 계산해 이중으로 밝아지지 않게 한다.
+              const brighten = { ...r.brighten };
+              if (result?.changed) {
+                for (const sl of ["big", "small"] as Slot[]) {
+                  if (brighten[sl] === undefined) continue;
+                  try {
+                    brighten[sl] = brightenTo(await analyzeQuality(out[sl]));
+                  } catch {
+                    // 계산이 안 되면 처음 값을 쓴다.
+                  }
+                }
+              }
+              setOriginals({ big: photos.big!, small: photos.small! });
+              setPhotos(out);
+              setMatch(result?.changed ? { report: result.report, before: r.photos, after: result.matched, on: true } : null);
+              // 어두운 사진은 편집기의 밝기 값으로 올린다(원본은 그대로이고 보정 탭에서 되돌릴 수 있다).
+              setAdjust((a) => {
+                const next = { ...a };
+                for (const sl of ["big", "small"] as Slot[]) {
+                  const v = brighten[sl];
+                  if (v !== undefined) next[sl] = { ...a[sl], brightness: v };
+                }
+                return next;
+              });
+              setChecking(false);
+              setConfirmed(true);
+              if (result?.changed) setTab("match");
+            })();
           }}
         />
       )}
@@ -2276,7 +2303,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
           {/* 사진 아래 가로 도구 줄: 아이콘 위, 이름 아래. 옆으로 밀어서 모두 볼 수 있다. 글자를 입력하거나 그리는 동안에는 숨긴다. */}
           {editingText === null && !drawingOn && (
             <div role="toolbar" aria-label="편집 도구" className="hscroll flex flex-none gap-1 px-2 py-2">
-              {TOOLS.map(({ id, label, Icon }) => (
+              {TOOLS.filter((t) => t.id !== "match" || match !== null).map(({ id, label, Icon }) => (
                 <button
                   key={id}
                   type="button"
@@ -2689,6 +2716,48 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
                   );
                 })}
               </div>
+            </div>
+          )}
+
+          {tab === "match" && match && (
+            <div className="flex flex-col gap-3 text-sm">
+              <p className="font-bold">AI 색감 매칭</p>
+              <p style={{ color: "var(--gray-text)" }}>
+                두 사진을 따로 분석해서 {SLOT_NAME[match.report.reference]}을 기준으로 {SLOT_NAME[match.report.reference === "big" ? "small" : "big"]}의 색감을 맞췄어요. {match.report.referenceReason}
+              </p>
+              <ul className="flex flex-col gap-1">
+                {match.report.facts.map((f) => (
+                  <li key={f.slot}>
+                    <b>{SLOT_NAME[f.slot]}</b>
+                    <span style={{ color: "var(--gray-text)" }}> · {f.text}</span>
+                  </li>
+                ))}
+              </ul>
+              <p>
+                {match.report.slots.filter((x) => !x.unchanged).map((x) => `${SLOT_NAME[x.slot]}: ${x.changes.join(", ") || "미세 조정"}`).join(" / ")}
+                <span className="block text-xs" style={{ color: "var(--gray-text)" }}>
+                  피부색 영역은 절반만 보정했어요.
+                </span>
+              </p>
+              <div className="grid grid-cols-2 gap-2" role="group" aria-label="보정 전후 비교">
+                {([false, true] as const).map((on) => (
+                  <button
+                    key={String(on)}
+                    type="button"
+                    aria-pressed={match.on === on}
+                    onClick={() => {
+                      setPhotos(on ? match.after : match.before);
+                      setMatch({ ...match, on });
+                    }}
+                    className={`h-11 rounded-full border font-bold ${match.on === on ? "bg-foreground text-background" : ""}`}
+                  >
+                    {on ? "보정 후" : "보정 전"}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs" style={{ color: "var(--gray-text)" }}>
+                보정 전으로 두면 저장·게시도 보정 전 사진으로 돼요. 사진은 기기 밖으로 나가지 않아요.
+              </p>
             </div>
           )}
 
