@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { applyMosaic, loadImage, scanPhoto, type Facing, type Region, type Slot } from "@/lib/privacy";
+import { applyMosaic, loadImage, scanPhoto, type Region, type Slot } from "@/lib/privacy";
 import { analyzeQuality, brightenTo, issuesOf, type Quality, type QualityIssue } from "@/lib/quality";
 
 export type PrivacyResult = {
@@ -30,14 +30,12 @@ type Phase =
 
 const SLOT_LABEL: Record<Slot, string> = { big: "첫 번째 사진", small: "두 번째 사진" };
 
-// 꾸미기 전에 사진을 점검한다: 얼굴·개인정보 글자는 가릴지, 어둡거나 흔들린 사진은 밝게 할지·다시 찍을지 사용자에게 묻는다.
+// 꾸미기 전에 사진을 점검한다: 개인정보 글자는 가릴지, 어둡거나 흔들린 사진은 밝게 할지·다시 찍을지 사용자에게 묻는다.
 export default function PrivacyCheck({
   photos,
-  facings,
   onDone,
 }: {
   photos: Record<Slot, string>;
-  facings: Record<Slot, Facing>;
   onDone: (r: PrivacyResult) => void;
 }) {
   const [phase, setPhase] = useState<Phase>({ name: "scanning", step: "준비하는 중" });
@@ -57,11 +55,7 @@ export default function PrivacyCheck({
           const found = await scanPhoto({
             slot,
             src: photos[slot],
-            // 전면 사진의 얼굴은 본인이라 묻지 않는다. 후면 사진의 얼굴은 모두 묻는다.
-            faces: facings[slot] === "environment",
-            onStep: (s) =>
-              !cancelled &&
-              setPhase({ name: "scanning", step: `${SLOT_LABEL[slot]}에서 ${s === "face" ? "얼굴" : "글자"}을 찾는 중` }),
+            onStep: () => !cancelled && setPhase({ name: "scanning", step: `${SLOT_LABEL[slot]}에서 글자를 찾는 중` }),
           });
           regions.push(...found);
           // 밝기와 선명도. 계산이 안 되면 이 점검만 건너뛴다(개인정보 점검은 그대로 한다).
@@ -142,7 +136,7 @@ export default function PrivacyCheck({
     return (
       <div className="flex flex-col gap-3 text-sm">
         <p className="text-red-500">{phase.message}</p>
-        <p style={{ color: "var(--gray-text)" }}>점검 없이 계속하면 얼굴이나 개인정보가 가려지지 않은 채로 올라갈 수 있어요.</p>
+        <p style={{ color: "var(--gray-text)" }}>점검 없이 계속하면 개인정보 글자가 가려지지 않은 채로 올라갈 수 있어요.</p>
         <button
           onClick={() => onDone({ photos, found: [], skipped: true, ...none() })}
           className="h-11 border"
