@@ -94,63 +94,87 @@ export async function scanPhoto({ slot, src, onStep }: ScanOptions): Promise<Reg
   return out;
 }
 
-// 지정한 영역들을 흐리게 가린 새 사진(JPEG 데이터 주소)을 만든다. 원본 주소는 바꾸지 않는다.
-// 검은 칸이나 네모난 픽셀 대신, 영역을 크게 줄였다 부드럽게 키워 뭉개고 가장자리를 서서히 이어 붙여 사진과 자연스럽게 어울리게 한다.
-// (iOS Safari는 canvas의 blur 필터를 쓸 수 없어서 줄였다 키우는 방식으로 흐림을 만든다.)
+// 상자 흐림(box blur)을 가로·세로로 한 번씩 적용한다(가장자리는 끝 픽셀을 늘려서 채운다). 세 번 반복하면 가우시안 흐림과 비슷해진다.
+// iOS Safari는 canvas의 blur 필터를 쓸 수 없어서 픽셀을 직접 계산한다.
+function boxBlurPass(src: Uint8ClampedArray, dst: Uint8ClampedArray, w: number, h: number, r: number, horizontal: boolean) {
+  const len = horizontal ? w : h;
+  const lines = horizontal ? h : w;
+  const stride = horizontal ? 4 : w * 4;
+  const lineStep = horizontal ? w * 4 : 4;
+  const size = 2 * r + 1;
+  for (let l = 0; l < lines; l++) {
+    const base = l * lineStep;
+    for (let c = 0; c < 4; c++) {
+      let sum = 0;
+      for (let k = -r; k <= r; k++) sum += src[base + Math.min(len - 1, Math.max(0, k)) * stride + c];
+      for (let i = 0; i < len; i++) {
+        dst[base + i * stride + c] = sum / size;
+        const out = Math.max(0, i - r);
+        const inn = Math.min(len - 1, i + r + 1);
+        sum += src[base + inn * stride + c] - src[base + out * stride + c];
+      }
+    }
+  }
+}
+
+function blurPixels(data: Uint8ClampedArray, w: number, h: number, r: number): Uint8ClampedArray {
+  const a = new Uint8ClampedArray(data);
+  const b = new Uint8ClampedArray(data.length);
+  for (let i = 0; i < 3; i++) {
+    boxBlurPass(a, b, w, h, r, true);
+    boxBlurPass(b, a, w, h, r, false);
+  }
+  return a;
+}
+
+// 지정한 영역들을 진짜로 흐리게(블러) 가린 새 사진(JPEG 데이터 주소)을 만든다. 원본 주소는 바꾸지 않는다.
+// 영역 안은 글자를 알아볼 수 없을 만큼 흐리게 하고, 영역 둘레는 서서히 원래 사진으로 이어져 경계가 보이지 않는다.
 export async function applyMosaic(src: string, boxes: Box[]): Promise<string> {
   const img = await loadImage(src);
   const canvas = document.createElement("canvas");
   canvas.width = img.naturalWidth;
   canvas.height = img.naturalHeight;
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) throw new Error("흐림 처리를 하지 못했어요.");
   ctx.drawImage(img, 0, 0);
 
   for (const b of boxes) {
-    // 인식된 영역이 살짝 작게 잡히는 일이 있어 가장자리를 조금 넓힌다.
-    const padX = b.w * 0.15;
-    const padY = b.h * 0.15;
-    const x = Math.max(0, Math.floor(b.x - padX));
-    const y = Math.max(0, Math.floor(b.y - padY));
-    const w = Math.min(canvas.width - x, Math.ceil(b.w + padX * 2));
-    const h = Math.min(canvas.height - y, Math.ceil(b.h + padY * 2));
+    // 인식된 영역은 글자 줄에 딱 맞게 작게 잡히는 일이 많아, 위아래·옆으로 넉넉히 넓혀 글자 끝이 남지 않게 한다.
+    const shortSide = Math.min(b.w, b.h);
+    const padX = Math.max(b.w * 0.05, shortSide * 0.5);
+    const padY = shortSide * 0.5;
+    const feather = Math.max(8, Math.round(shortSide * 0.8));
+    // 흐린 조각이 놓일 전체 영역(안쪽 + 서서히 이어지는 둘레)
+    const x0 = Math.max(0, Math.floor(b.x - padX - feather));
+    const y0 = Math.max(0, Math.floor(b.y - padY - feather));
+    const x1 = Math.min(canvas.width, Math.ceil(b.x + b.w + padX + feather));
+    const y1 = Math.min(canvas.height, Math.ceil(b.y + b.h + padY + feather));
+    const w = x1 - x0;
+    const h = y1 - y0;
     if (w <= 0 || h <= 0) continue;
-    // 영역 안쪽을 작게 줄였다가 부드럽게 키우면 글자·얼굴이 알아볼 수 없게 뭉개진다. 영역이 클수록 더 많이 줄인다.
-    const block = Math.max(6, Math.round(Math.min(w, h) / 5));
-    const sw = Math.max(2, Math.round(w / block));
-    const sh = Math.max(2, Math.round(h / block));
-    const small = document.createElement("canvas");
-    small.width = sw;
-    small.height = sh;
-    const sctx = small.getContext("2d");
-    if (!sctx) continue;
-    sctx.imageSmoothingQuality = "high";
-    sctx.drawImage(canvas, x, y, w, h, 0, 0, sw, sh);
+    // 안쪽(완전히 흐린 곳)의 경계
+    const ix0 = b.x - padX, iy0 = b.y - padY, ix1 = b.x + b.w + padX, iy1 = b.y + b.h + padY;
 
-    // 흐린 조각: 줄인 그림을 부드럽게 다시 키운다.
-    const layer = document.createElement("canvas");
-    layer.width = w;
-    layer.height = h;
-    const lctx = layer.getContext("2d");
-    if (!lctx) continue;
-    lctx.imageSmoothingEnabled = true;
-    lctx.imageSmoothingQuality = "high";
-    lctx.drawImage(small, 0, 0, sw, sh, 0, 0, w, h);
-
-    // 가장자리를 서서히 투명하게: 가장자리 한 칸만 비워 둔 작은 흰 사각형을 키우면 부드러운 마스크가 된다.
-    const mask = document.createElement("canvas");
-    mask.width = sw;
-    mask.height = sh;
-    const mctx = mask.getContext("2d");
-    if (!mctx) continue;
-    mctx.fillStyle = "#fff";
-    mctx.fillRect(1, 1, Math.max(1, sw - 2), Math.max(1, sh - 2));
-    lctx.globalCompositeOperation = "destination-in";
-    lctx.imageSmoothingEnabled = true;
-    lctx.imageSmoothingQuality = "high";
-    lctx.drawImage(mask, 0, 0, sw, sh, 0, 0, w, h);
-
-    ctx.drawImage(layer, x, y);
+    const orig = ctx.getImageData(x0, y0, w, h);
+    const r = Math.min(80, Math.max(8, Math.round(shortSide * 0.6)));
+    const blurred = blurPixels(orig.data, w, h, r);
+    const o = orig.data;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        // 안쪽 경계에서 얼마나 떨어졌는지(안쪽이면 0)로 섞는 비율을 정한다. 부드러운 곡선(smoothstep)으로 서서히 줄인다.
+        const px = x0 + x + 0.5, py = y0 + y + 0.5;
+        const dx = Math.max(ix0 - px, 0, px - ix1);
+        const dy = Math.max(iy0 - py, 0, py - iy1);
+        const t = Math.min(1, Math.hypot(dx, dy) / feather);
+        const a = 1 - t * t * (3 - 2 * t);
+        if (a <= 0) continue;
+        const i = (y * w + x) * 4;
+        o[i] = o[i] + (blurred[i] - o[i]) * a;
+        o[i + 1] = o[i + 1] + (blurred[i + 1] - o[i + 1]) * a;
+        o[i + 2] = o[i + 2] + (blurred[i + 2] - o[i + 2]) * a;
+      }
+    }
+    ctx.putImageData(orig, x0, y0);
   }
   return canvas.toDataURL("image/jpeg", 0.92);
 }
