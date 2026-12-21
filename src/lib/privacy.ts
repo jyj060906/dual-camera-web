@@ -1,5 +1,6 @@
-// 사진 속 개인정보 글자 점검. 위치는 인식 도구(Tesseract.js 글자 인식)가 찾는다. 얼굴은 찾거나 가리지 않는다(2026-12-20 제거).
+// 사진 속 개인정보 점검. 위치는 인식 도구(MediaPipe 얼굴 인식, Tesseract.js 글자 인식)가 찾는다.
 // 사진은 기기 밖으로 나가지 않는다. 인식에 쓰는 모델 파일만 처음 한 번 인터넷에서 내려받는다.
+import type { FaceDetector } from "@mediapipe/tasks-vision";
 import type { Worker as OcrWorker } from "tesseract.js";
 
 export type Slot = "big" | "small";
@@ -16,7 +17,31 @@ export type Region = {
   label: string;
   /** true면 개인정보일 가능성이 커서 가리기를 미리 골라 둔다. false면 사용자가 정한다. */
   likely: boolean;
+  /** true면 개인정보로 보이지 않는 일반 글자다. "글자 전부 가리기"를 눌렀을 때만 가린다. */
+  generic?: boolean;
 };
+
+// MediaPipe 모델과 실행 파일은 공식 배포 주소에서 받는다.
+const MEDIAPIPE_WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm";
+const FACE_MODEL =
+  "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite";
+
+let faceDetector: Promise<FaceDetector> | null = null;
+function getFaceDetector(): Promise<FaceDetector> {
+  faceDetector ??= (async () => {
+    const { FaceDetector, FilesetResolver } = await import("@mediapipe/tasks-vision");
+    const files = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM);
+    return FaceDetector.createFromOptions(files, {
+      baseOptions: { modelAssetPath: FACE_MODEL, delegate: "CPU" },
+      runningMode: "IMAGE",
+      minDetectionConfidence: 0.4,
+    });
+  })().catch((e) => {
+    faceDetector = null; // 실패하면 다음에 다시 시도할 수 있게 비운다
+    throw e;
+  });
+  return faceDetector;
+}
 
 let ocrWorker: Promise<OcrWorker> | null = null;
 function getOcrWorker(): Promise<OcrWorker> {
@@ -46,6 +71,11 @@ const PATTERNS: { re: RegExp; label: string }[] = [
   { re: /[\w.+-]+@[\w-]+\.[\w.-]+/, label: "이메일 주소처럼 보이는 글자" },
   { re: /\d{2,3}\s?[가-힣]\s?\d{4}/, label: "자동차 번호판처럼 보이는 글자" },
   { re: /\d(?:[\s-]?\d){6,}/, label: "긴 숫자" },
+  { re: /\d{4,}/, label: "숫자" },
+  // 주소: 시·도·군·구·읍·면·동·로·길 + 숫자(번지·호수), 또는 "○○시 ○○구 ○○동"처럼 행정구역이 이어진 글자
+  { re: /[가-힣]+(?:시|도|군|구|읍|면|동|로|길)\s?\d+/, label: "주소처럼 보이는 글자" },
+  { re: /[가-힣]+(?:시|도)\s?[가-힣]+(?:시|군|구)/, label: "주소처럼 보이는 글자" },
+  { re: /[가-힣]*(?:아파트|빌라|오피스텔|호실|동\s?\d+호)/, label: "주소처럼 보이는 글자" },
 ];
 
 export function classifyText(text: string): { label: string; likely: boolean } | null {
@@ -60,26 +90,61 @@ export function classifyText(text: string): { label: string; likely: boolean } |
 export type ScanOptions = {
   slot: Slot;
   src: string;
-  onStep?: (step: "text") => void;
+  /** 얼굴을 찾을지. 전면 사진의 얼굴은 본인이라 찾지 않는다. */
+  faces: boolean;
+  onStep?: (step: "face" | "text") => void;
 };
 
-export async function scanPhoto({ slot, src, onStep }: ScanOptions): Promise<Region[]> {
+export async function scanPhoto({ slot, src, faces, onStep }: ScanOptions): Promise<Region[]> {
   const img = await loadImage(src);
   const out: Region[] = [];
+
+  if (faces) {
+    onStep?.("face");
+    const det = await getFaceDetector();
+    det.detect(img).detections.forEach((d, i) => {
+      const b = d.boundingBox;
+      if (!b) return;
+      // 뒤 카메라 사진에 찍힌 다른 사람의 얼굴이라서 가리기를 미리 골라 둔다(사용자가 그대로로 바꿀 수 있다).
+      out.push({ id: `${slot}-face-${i}`, slot, kind: "face", box: { x: b.originX, y: b.originY, w: b.width, h: b.height }, label: "얼굴", likely: true });
+    });
+  }
 
   onStep?.("text");
   const worker = await getOcrWorker();
   const { data } = await worker.recognize(img.src, {}, { blocks: true });
   let n = 0;
+  type B = { x0: number; y0: number; x1: number; y1: number };
+  const all: B[] = [];
+  for (const block of data.blocks ?? []) for (const para of block.paragraphs) for (const line of para.lines) all.push(line.bbox);
   for (const block of data.blocks ?? []) {
     for (const para of block.paragraphs) {
       for (const line of para.lines) {
         const kind = classifyText(line.text);
-        if (!kind) continue;
+        if (!kind) {
+          // 개인정보로 보이지 않는 글자도 "글자 전부 가리기"를 위해 기억해 둔다. 너무 흐리게 읽힌 것은 뺀다.
+          if (line.text.trim().length >= 1 && line.confidence >= 25) {
+            const g = line.bbox;
+            out.push({ id: `${slot}-text-${n++}`, slot, kind: "text", box: { x: g.x0, y: g.y0, w: g.x1 - g.x0, h: g.y1 - g.y0 }, label: "글자", likely: false, generic: true });
+          }
+          continue;
+        }
         // 줄에 배경 잡음이 섞이면 줄 전체 신뢰도가 낮게 나온다. 모양이 뚜렷한 것(번호·이메일 등)은 그대로 찾고,
         // 이름처럼 애매한 것만 신뢰도가 낮으면 버린다.
-        if (!kind.likely && line.confidence < 60) continue;
-        const { x0, y0, x1, y1 } = line.bbox;
+        if (!kind.likely && line.confidence < 40) continue;
+        // 같은 줄이 여러 조각으로 읽히는 일이 많다(예: 번호 앞부분만 한 줄로 잡힘). 같은 높이에서 가까이 붙은 조각은 한 상자로 합친다.
+        let { x0, y0, x1, y1 } = line.bbox;
+        for (const o of all) {
+          const overlap = Math.min(y1, o.y1) - Math.max(y0, o.y0);
+          const small = Math.min(y1 - y0, o.y1 - o.y0);
+          const gap = Math.max(o.x0 - x1, x0 - o.x1, 0);
+          if (overlap >= small * 0.3 && gap <= Math.max(y1 - y0, o.y1 - o.y0) * 2) {
+            x0 = Math.min(x0, o.x0);
+            y0 = Math.min(y0, o.y0);
+            x1 = Math.max(x1, o.x1);
+            y1 = Math.max(y1, o.y1);
+          }
+        }
         out.push({
           id: `${slot}-text-${n++}`,
           slot,
@@ -140,10 +205,11 @@ export async function applyMosaic(src: string, boxes: Box[]): Promise<string> {
 
   for (const b of boxes) {
     // 인식된 영역은 글자 줄에 딱 맞게 작게 잡히는 일이 많아, 위아래·옆으로 넉넉히 넓혀 글자 끝이 남지 않게 한다.
-    const shortSide = Math.min(b.w, b.h);
-    const padX = Math.max(b.w * 0.05, shortSide * 0.5);
-    const padY = shortSide * 0.5;
-    const feather = Math.max(8, Math.round(shortSide * 0.8));
+    // 흐릿하거나 비스듬히 찍힌 글자는 인식된 상자가 아주 얇게 나온다. 사진 크기에 비례한 최소 높이를 둬서 흐림이 너무 약해지지 않게 한다.
+    const shortSide = Math.max(Math.min(b.w, b.h), 0.016 * Math.max(canvas.width, canvas.height));
+    const padX = Math.max(b.w * 0.08, shortSide * 0.9);
+    const padY = shortSide * 0.9;
+    const feather = Math.max(12, Math.round(shortSide * 1.3));
     // 흐린 조각이 놓일 전체 영역(안쪽 + 서서히 이어지는 둘레)
     const x0 = Math.max(0, Math.floor(b.x - padX - feather));
     const y0 = Math.max(0, Math.floor(b.y - padY - feather));
@@ -156,7 +222,8 @@ export async function applyMosaic(src: string, boxes: Box[]): Promise<string> {
     const ix0 = b.x - padX, iy0 = b.y - padY, ix1 = b.x + b.w + padX, iy1 = b.y + b.h + padY;
 
     const orig = ctx.getImageData(x0, y0, w, h);
-    const r = Math.min(80, Math.max(8, Math.round(shortSide * 0.6)));
+    // 글자 줄 높이만큼 크게 번지게 해서 어떤 글자도 알아볼 수 없게 한다.
+    const r = Math.min(120, Math.max(14, Math.round(shortSide * 1.0)));
     const blurred = blurPixels(orig.data, w, h, r);
     const o = orig.data;
     for (let y = 0; y < h; y++) {
@@ -169,9 +236,11 @@ export async function applyMosaic(src: string, boxes: Box[]): Promise<string> {
         const a = 1 - t * t * (3 - 2 * t);
         if (a <= 0) continue;
         const i = (y * w + x) * 4;
-        o[i] = o[i] + (blurred[i] - o[i]) * a;
-        o[i + 1] = o[i + 1] + (blurred[i + 1] - o[i + 1]) * a;
-        o[i + 2] = o[i + 2] + (blurred[i + 2] - o[i + 2]) * a;
+        // 흐려진 곳이 혼자 매끈하면 붙여 넣은 것처럼 보여서, 사진에 원래 있는 잔 알갱이와 비슷한 아주 약한 잡음을 얹는다.
+        const grain = (Math.random() - 0.5) * 6 * a;
+        o[i] = o[i] + (blurred[i] - o[i]) * a + grain;
+        o[i + 1] = o[i + 1] + (blurred[i + 1] - o[i + 1]) * a + grain;
+        o[i + 2] = o[i + 2] + (blurred[i + 2] - o[i + 2]) * a + grain;
       }
     }
     ctx.putImageData(orig, x0, y0);
