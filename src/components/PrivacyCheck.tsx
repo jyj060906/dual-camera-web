@@ -109,7 +109,7 @@ export default function PrivacyCheck({
         let agent: AgentResult | null = null;
         try {
           agent = await runAgent({
-            regions: regions.map((r) => ({ id: r.id, slot: r.slot, kind: r.kind, label: r.label, likely: r.likely })),
+            regions: regions.filter((r) => !r.generic).map((r) => ({ id: r.id, slot: r.slot, kind: r.kind, label: r.label, likely: r.likely })),
             measure: (f) => measureWith(photos, f),
             onStep: (t) => !cancelled && setPhase({ name: "scanning", step: `에이전트가 ${t}` }),
           });
@@ -144,7 +144,7 @@ export default function PrivacyCheck({
             }),
           ),
         });
-        if (regions.length === 0 && items.length === 0) {
+        if (regions.filter((r) => !r.generic).length === 0 && items.length === 0) {
           void saveRecord(makeRecord(agent, []), photos);
           onDone({ photos, found: [], skipped: false, ...none() });
           return;
@@ -209,7 +209,7 @@ export default function PrivacyCheck({
       decision: it.issue === "blur" ? (decision[it.id] === "retake" ? ("retake" as const) : ("keep" as const)) : decision[it.id] === "fix" ? ("fix" as const) : ("keep" as const),
     }));
     const decisions = [
-      ...regions.map((r) => ({ what: `${SLOT_LABEL[r.slot]} ${r.label}`, choice: decision[r.id] === "mask" ? "가리기" : "그대로" })),
+      ...regions.filter((r) => !r.generic).map((r) => ({ what: `${SLOT_LABEL[r.slot]} ${r.label}`, choice: decision[r.id] === "mask" ? "가리기" : "그대로" })),
       ...items.map((it) => ({ what: `${SLOT_LABEL[it.slot]} ${it.issue === "dark" ? "어두움" : it.issue === "blur" ? "흔들림" : "색감 차이"}`, choice: decision[it.id] === "fix" ? "고침" : decision[it.id] === "retake" ? "다시 찍기" : "그대로" })),
     ];
     // 다시 찍기를 골랐으면 다른 처리는 하지 않고 바로 촬영으로 돌아간다.
@@ -266,7 +266,10 @@ export default function PrivacyCheck({
   const { regions, items, size, agent } = phase;
   // 다시 찍기를 고른 사진이 있으면 그 사진을 새로 찍을 것이므로 다른 곳은 정하지 않아도 된다.
   const retaking = items.some((it) => decision[it.id] === "retake");
-  const undecided = retaking ? 0 : regions.filter((r) => !decision[r.id]).length;
+  const undecided = retaking ? 0 : regions.filter((r) => !r.generic && !decision[r.id]).length;
+  // 개인정보로 보이지 않는 일반 글자는 "글자 전부 가리기"를 눌렀을 때만 가린다.
+  const generics = regions.filter((r) => r.generic);
+  const allMasked = generics.length > 0 && generics.every((r) => decision[r.id] === "mask");
 
   return (
     <div className="flex flex-col gap-4" aria-label="사진 점검 결과">
@@ -309,9 +312,10 @@ export default function PrivacyCheck({
         모두 원본 그대로
       </button>
       {(["big", "small"] as Slot[]).map((slot) => {
-        const list = regions.filter((r) => r.slot === slot);
+        const list = regions.filter((r) => r.slot === slot && !r.generic);
         const quality = items.filter((it) => it.slot === slot);
-        if (list.length === 0 && quality.length === 0) return null;
+        const genericMasked = regions.some((r) => r.slot === slot && r.generic && decision[r.id] === "mask");
+        if (list.length === 0 && quality.length === 0 && !genericMasked) return null;
         const { w, h } = size[slot];
         return (
           <section key={slot} className="flex flex-col gap-2">
@@ -393,6 +397,16 @@ export default function PrivacyCheck({
           </section>
         );
       })}
+      {generics.length > 0 && (
+        <button
+          type="button"
+          aria-pressed={allMasked}
+          onClick={() => setDecision((m) => ({ ...m, ...Object.fromEntries(generics.map((r) => [r.id, allMasked ? ("keep" as const) : ("mask" as const)])) }))}
+          className={`h-11 rounded-full border font-bold ${allMasked ? "bg-foreground text-background" : ""}`}
+        >
+          {allMasked ? "사진 속 글자 전부 가리는 중 (누르면 취소)" : "사진 속 글자 전부 가리기"}
+        </button>
+      )}
       <button
         onClick={() => finish(regions, items, agent)}
         disabled={undecided > 0}

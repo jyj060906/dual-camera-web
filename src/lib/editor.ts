@@ -94,6 +94,7 @@ export const FILTERS = [
   { id: "glow", label: "글로우", effect: "sepia(0.35) saturate(1.1) contrast(0.9) brightness(1.12) blur(0.5px)" },
   { id: "creampink", label: "크림핑크", effect: "sepia(0.2) hue-rotate(-5deg) saturate(1.1) contrast(0.92) brightness(1.1)" },
   { id: "flash", label: "플래시", effect: "contrast(1.35) brightness(1.2) saturate(0.7)" },
+  { id: "moody", label: "무드", effect: "sepia(0.28) hue-rotate(-28deg) saturate(1.15) contrast(0.9) brightness(1.08)" },
   { id: "warmred", label: "웜레드", effect: "sepia(0.35) hue-rotate(-12deg) saturate(1.3) contrast(1.1) brightness(0.98)" },
 ] as const;
 

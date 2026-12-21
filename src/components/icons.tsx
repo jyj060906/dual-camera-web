@@ -175,3 +175,12 @@ export const PenIcon = ({ className }: IconProps) => (
     <path d="M4 20l1.2-4.4L16 4.8a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.4 18.8zM14 7l3 3" />
   </Svg>
 );
+
+// 색감 매칭(반쪽씩 채운 두 원과 반짝임)
+export const MatchIcon = ({ className }: IconProps) => (
+  <Svg className={className}>
+    <circle cx="9" cy="14" r="5.5" />
+    <circle cx="15" cy="14" r="5.5" />
+    <path d="M12 3v3M10.5 4.5h3" />
+  </Svg>
+);
