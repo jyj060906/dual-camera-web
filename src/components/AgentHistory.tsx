@@ -60,7 +60,7 @@ export default function AgentHistory() {
         {log.map((r) => (
           <li key={r.id} className="border p-3">
             <p className="font-bold">
-              {new Date(r.at).toLocaleString("ko-KR")} {r.edited && <span className="ml-1 rounded-full bg-foreground px-2 py-0.5 text-[11px] text-background">편집됨</span>}
+              {new Date(r.at).toLocaleString("ko-KR")}
             </p>
             <p className="text-xs" style={{ color: "var(--gray-text)" }}>
               시도 {r.attempts.length}회 · 재시도 {r.retries}회 · {r.source === "claude" ? "Claude가 작업을 골랐어요" : r.source === "rules" ? "규칙으로 골랐어요" : "고칠 문제 없음"}

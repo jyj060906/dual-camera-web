@@ -12,8 +12,6 @@ export type AgentRecord = {
   attempts: Attempt[];
   /** 사용자가 마지막에 정한 것 */
   decisions: { what: string; choice: string }[];
-  /** 에이전트가 사진을 바꿨는지(편집됨 표시를 붙이는지) */
-  edited: boolean;
   retries: number;
   gaveUp: boolean;
   open: Issue[];

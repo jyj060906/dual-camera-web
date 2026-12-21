@@ -21,12 +21,10 @@ export type PrivacyResult = {
   retake: Slot[];
   /** 밝기·선명도·색감 점검 결과 기록 */
   quality: { slot: Slot; brightness: number; sharpness: number; issue: ItemIssue; decision: "fix" | "keep" | "retake" }[];
-  /** 에이전트가 사진을 바꿨는지(게시물에 '편집됨'을 붙인다) */
-  edited: boolean;
 };
 
 type QualityItem = { id: string; slot: Slot; issue: ItemIssue; q: Quality };
-const none = (): Pick<PrivacyResult, "brighten" | "retake" | "quality" | "edited"> => ({ brighten: {}, retake: [], quality: [], edited: false });
+const none = (): Pick<PrivacyResult, "brighten" | "retake" | "quality"> => ({ brighten: {}, retake: [], quality: [] });
 
 type Phase =
   | { name: "scanning"; step: string }
@@ -147,7 +145,7 @@ export default function PrivacyCheck({
           ),
         });
         if (regions.length === 0 && items.length === 0) {
-          void saveRecord(makeRecord(agent, [], false), photos);
+          void saveRecord(makeRecord(agent, []), photos);
           onDone({ photos, found: [], skipped: false, ...none() });
           return;
         }
@@ -188,14 +186,13 @@ export default function PrivacyCheck({
     };
   }, [phase, decision, photos]);
 
-  function makeRecord(agent: AgentResult | null, decisions: AgentRecord["decisions"], edited: boolean): AgentRecord {
+  function makeRecord(agent: AgentResult | null, decisions: AgentRecord["decisions"]): AgentRecord {
     return {
       id: crypto.randomUUID(),
       at: new Date().toISOString(),
       source: agent?.source ?? "none",
       attempts: agent?.attempts ?? [],
       decisions,
-      edited,
       retries: Math.max(0, (agent?.attempts.length ?? 1) - 1),
       gaveUp: agent?.gaveUp ?? false,
       open: agent?.open ?? [],
@@ -217,8 +214,8 @@ export default function PrivacyCheck({
     ];
     // 다시 찍기를 골랐으면 다른 처리는 하지 않고 바로 촬영으로 돌아간다.
     if (retake.length > 0) {
-      void saveRecord(makeRecord(agent, decisions, false), photos);
-      onDone({ photos, found: [], skipped: false, brighten: {}, retake, quality, edited: false });
+      void saveRecord(makeRecord(agent, decisions), photos);
+      onDone({ photos, found: [], skipped: false, brighten: {}, retake, quality });
       return;
     }
     const fx = chosenFixes(items, decision, agent?.fixes ?? noFixes());
@@ -234,9 +231,8 @@ export default function PrivacyCheck({
       const masks = found.filter((r) => r.slot === slot && r.decision === "mask").map((r) => ({ kind: r.kind, box: r.box }));
       if (masks.length) next[slot] = await applyMosaic(next[slot], masks);
     }
-    const edited = found.some((r) => r.decision === "mask") || Object.keys(brighten).length > 0 || (["big", "small"] as Slot[]).some((s) => needsPixelFix(fx, s));
-    void saveRecord(makeRecord(agent, decisions, edited), photos);
-    onDone({ photos: next, found, skipped: false, brighten, retake: [], quality, edited });
+    void saveRecord(makeRecord(agent, decisions), photos);
+    onDone({ photos: next, found, skipped: false, brighten, retake: [], quality });
   }
 
   if (phase.name === "scanning" || phase.name === "applying") {

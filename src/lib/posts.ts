@@ -36,7 +36,6 @@ export type Post = {
   visibility: Visibility;
   created_at: string;
   takenAt: string | null; // 사진을 찍은 시각. 예전 게시물은 없다(저장일로 대신한다).
-  edited: boolean; // 에이전트가 사진을 고쳤으면 true("편집됨" 표시)
   imagePath: string; // 저장소 안의 파일 경로(게시물을 지울 때 파일도 함께 지운다)
   authorId: string;
   imageUrl: string; // 잠깐 쓰는 서명된 주소(게시물 이미지는 비공개 저장소에 있다)
@@ -58,7 +57,6 @@ type Row = {
   visibility: string;
   created_at: string;
   taken_at?: string | null;
-  edited?: boolean | null;
   image_path: string;
   author?: string;
   profile?: unknown;
@@ -82,7 +80,6 @@ async function toPosts(rows: Row[]): Promise<Post[]> {
       visibility: r.visibility as Visibility,
       created_at: r.created_at,
       takenAt: r.taken_at ?? null,
-      edited: r.edited ?? false,
       imagePath: r.image_path,
       authorId: r.author ?? "",
       imageUrl: urlByPath.get(r.image_path) ?? "",
@@ -95,11 +92,8 @@ const COLUMNS = "id, caption, visibility, created_at, image_path, author, profil
 
 // 촬영 시각 칸(taken_at)은 migrations/2026-12-16-post-taken-at.sql을 실행해야 생긴다. 실행 전에는 그 칸 없이 읽는다.
 async function readPosts(run: (columns: string) => PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>): Promise<Row[]> {
-  // 편집됨 칸(edited)은 migrations/2026-12-20-post-edited.sql을 실행해야 생긴다. 칸이 없으면 있는 것만 읽는다.
-  let res = await run(`taken_at, edited, ${COLUMNS}`);
-  const missing = (r: typeof res) => r.error && (r.error.code === "42703" || /taken_at|edited/.test(r.error.message));
-  if (missing(res)) res = await run(`taken_at, ${COLUMNS}`);
-  if (missing(res)) res = await run(COLUMNS);
+  let res = await run(`taken_at, ${COLUMNS}`);
+  if (res.error && (res.error.code === "42703" || /taken_at/.test(res.error.message))) res = await run(COLUMNS);
   return must(res) as Row[];
 }
 
@@ -129,16 +123,14 @@ export async function createPost(
   caption: string,
   visibility: Visibility,
   takenAt?: string | null,
-  edited = false,
 ): Promise<void> {
   const sb = getSupabase();
   const path = `${userId}/${crypto.randomUUID()}.jpg`;
   const up = await sb.storage.from("posts").upload(path, image, { contentType: "image/jpeg" });
   if (up.error) throw new Error(up.error.message);
   const row: { author: string; image_path: string; caption: string; visibility: Visibility; taken_at?: string } = { author: userId, image_path: path, caption: clampCaption(caption).trim(), visibility };
-  let ins = await sb.from("posts").insert({ ...row, ...(takenAt ? { taken_at: takenAt } : {}), ...(edited ? { edited: true } : {}) });
-  // 촬영 시각·편집됨 칸이 아직 없는 DB에서는 그 값 없이 게시한다.
-  if (ins.error && /edited/.test(ins.error.message)) ins = await sb.from("posts").insert(takenAt ? { ...row, taken_at: takenAt } : row);
+  let ins = await sb.from("posts").insert(takenAt ? { ...row, taken_at: takenAt } : row);
+  // 촬영 시각 칸이 아직 없는 DB에서는 그 값 없이 게시한다.
   if (ins.error && takenAt && /taken_at/.test(ins.error.message)) ins = await sb.from("posts").insert(row);
   if (ins.error) {
     // 게시물 행이 없으면 이미지는 쓸 곳이 없어서 정리해 둔다(실패해도 무시).
