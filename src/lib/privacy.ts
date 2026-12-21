@@ -71,6 +71,9 @@ export async function scanPhoto({ slot, src, onStep }: ScanOptions): Promise<Reg
   const worker = await getOcrWorker();
   const { data } = await worker.recognize(img.src, {}, { blocks: true });
   let n = 0;
+  type B = { x0: number; y0: number; x1: number; y1: number };
+  const all: B[] = [];
+  for (const block of data.blocks ?? []) for (const para of block.paragraphs) for (const line of para.lines) all.push(line.bbox);
   for (const block of data.blocks ?? []) {
     for (const para of block.paragraphs) {
       for (const line of para.lines) {
@@ -79,7 +82,19 @@ export async function scanPhoto({ slot, src, onStep }: ScanOptions): Promise<Reg
         // 줄에 배경 잡음이 섞이면 줄 전체 신뢰도가 낮게 나온다. 모양이 뚜렷한 것(번호·이메일 등)은 그대로 찾고,
         // 이름처럼 애매한 것만 신뢰도가 낮으면 버린다.
         if (!kind.likely && line.confidence < 60) continue;
-        const { x0, y0, x1, y1 } = line.bbox;
+        // 같은 줄이 여러 조각으로 읽히는 일이 많다(예: 번호 앞부분만 한 줄로 잡힘). 같은 높이에서 가까이 붙은 조각은 한 상자로 합친다.
+        let { x0, y0, x1, y1 } = line.bbox;
+        for (const o of all) {
+          const overlap = Math.min(y1, o.y1) - Math.max(y0, o.y0);
+          const small = Math.min(y1 - y0, o.y1 - o.y0);
+          const gap = Math.max(o.x0 - x1, x0 - o.x1, 0);
+          if (overlap >= small * 0.3 && gap <= Math.max(y1 - y0, o.y1 - o.y0) * 2) {
+            x0 = Math.min(x0, o.x0);
+            y0 = Math.min(y0, o.y0);
+            x1 = Math.max(x1, o.x1);
+            y1 = Math.max(y1, o.y1);
+          }
+        }
         out.push({
           id: `${slot}-text-${n++}`,
           slot,
@@ -140,10 +155,11 @@ export async function applyMosaic(src: string, boxes: Box[]): Promise<string> {
 
   for (const b of boxes) {
     // 인식된 영역은 글자 줄에 딱 맞게 작게 잡히는 일이 많아, 위아래·옆으로 넉넉히 넓혀 글자 끝이 남지 않게 한다.
-    const shortSide = Math.min(b.w, b.h);
-    const padX = Math.max(b.w * 0.05, shortSide * 0.5);
-    const padY = shortSide * 0.5;
-    const feather = Math.max(8, Math.round(shortSide * 0.8));
+    // 흐릿하거나 비스듬히 찍힌 글자는 인식된 상자가 아주 얇게 나온다. 사진 크기에 비례한 최소 높이를 둬서 흐림이 너무 약해지지 않게 한다.
+    const shortSide = Math.max(Math.min(b.w, b.h), 0.016 * Math.max(canvas.width, canvas.height));
+    const padX = Math.max(b.w * 0.08, shortSide * 0.9);
+    const padY = shortSide * 0.9;
+    const feather = Math.max(12, Math.round(shortSide * 1.3));
     // 흐린 조각이 놓일 전체 영역(안쪽 + 서서히 이어지는 둘레)
     const x0 = Math.max(0, Math.floor(b.x - padX - feather));
     const y0 = Math.max(0, Math.floor(b.y - padY - feather));
@@ -156,7 +172,8 @@ export async function applyMosaic(src: string, boxes: Box[]): Promise<string> {
     const ix0 = b.x - padX, iy0 = b.y - padY, ix1 = b.x + b.w + padX, iy1 = b.y + b.h + padY;
 
     const orig = ctx.getImageData(x0, y0, w, h);
-    const r = Math.min(80, Math.max(8, Math.round(shortSide * 0.6)));
+    // 글자 줄 높이만큼 크게 번지게 해서 어떤 글자도 알아볼 수 없게 한다.
+    const r = Math.min(120, Math.max(14, Math.round(shortSide * 1.0)));
     const blurred = blurPixels(orig.data, w, h, r);
     const o = orig.data;
     for (let y = 0; y < h; y++) {
@@ -169,9 +186,11 @@ export async function applyMosaic(src: string, boxes: Box[]): Promise<string> {
         const a = 1 - t * t * (3 - 2 * t);
         if (a <= 0) continue;
         const i = (y * w + x) * 4;
-        o[i] = o[i] + (blurred[i] - o[i]) * a;
-        o[i + 1] = o[i + 1] + (blurred[i + 1] - o[i + 1]) * a;
-        o[i + 2] = o[i + 2] + (blurred[i + 2] - o[i + 2]) * a;
+        // 흐려진 곳이 혼자 매끈하면 붙여 넣은 것처럼 보여서, 사진에 원래 있는 잔 알갱이와 비슷한 아주 약한 잡음을 얹는다.
+        const grain = (Math.random() - 0.5) * 6 * a;
+        o[i] = o[i] + (blurred[i] - o[i]) * a + grain;
+        o[i + 1] = o[i + 1] + (blurred[i + 1] - o[i + 1]) * a + grain;
+        o[i + 2] = o[i + 2] + (blurred[i + 2] - o[i + 2]) * a + grain;
       }
     }
     ctx.putImageData(orig, x0, y0);
