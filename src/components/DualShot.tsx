@@ -291,6 +291,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
   // 개인정보 점검: 점검 중인지, 모자이크 전 원본
   const [checking, setChecking] = useState(false);
   const [originals, setOriginals] = useState<Record<Slot, string> | null>(null);
+  const [agentEdited, setAgentEdited] = useState(false); // 에이전트가 사진을 바꿨는지(게시물에 '편집됨'을 붙인다)
   const [error, setError] = useState<string | null>(null);
   const [cameraErr, setCameraErr] = useState<CameraProblem | null>(null);
   const [retryCount, setRetryCount] = useState(0);
@@ -1763,6 +1764,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
               return;
             }
             setOriginals({ big: photos.big!, small: photos.small! });
+            setAgentEdited(r.edited);
             setPhotos(r.photos);
             // 어두운 사진은 편집기의 밝기 값으로 올린다(원본은 그대로이고 보정 탭에서 되돌릴 수 있다).
             setAdjust((a) => {
@@ -2943,7 +2945,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
         </div>
       )}
       {editing && postBlob && !target && (
-        <PostScreen blob={postBlob} takenAt={decorate ? decorate.takenAt : shotAt} onBack={() => setPostBlob(null)} onPosted={decorate?.onPosted} />
+        <PostScreen blob={postBlob} takenAt={decorate ? decorate.takenAt : shotAt} edited={!decorate && agentEdited} onBack={() => setPostBlob(null)} onPosted={decorate?.onPosted} />
       )}
       {editing && postBlob && target && (
         <SendScreen

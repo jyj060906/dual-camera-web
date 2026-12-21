@@ -91,6 +91,16 @@ export default function SettingsView() {
         <AccountSection />
       </RequireLogin>
       <ThemeSection />
+      <section className="mt-10">
+        <h2 className="mb-1.5 text-xl font-extrabold">사진 점검 기록</h2>
+        <p className="mb-4 text-[13px] opacity-80">에이전트가 사진마다 무엇을 보고 어떤 작업을 골랐는지, 수정 전 원본을 이 기기에서 볼 수 있어요.</p>
+        <Link href="/settings/agent" className="flex h-[52px] items-center justify-between border px-4 text-[15px] font-bold">
+          점검 기록 보기
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M9 5l7 7-7 7" />
+          </svg>
+        </Link>
+      </section>
     </>
   );
 }

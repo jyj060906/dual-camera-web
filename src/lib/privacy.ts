@@ -103,7 +103,7 @@ export async function scanPhoto({ slot, src, faces, onStep }: ScanOptions): Prom
         id: `${slot}-face-${i}`,
         slot,
         kind: "face",
-        box: { x: b.originX, y: b.originY, w: b.width, h: b.height },
+        box: growBox({ x: b.originX, y: b.originY, w: b.width, h: b.height }, FACE_GROW, img.naturalWidth, img.naturalHeight),
         label: "얼굴",
         likely: false,
       });
@@ -137,35 +137,103 @@ export async function scanPhoto({ slot, src, faces, onStep }: ScanOptions): Prom
   return out;
 }
 
-// 지정한 영역들에 모자이크를 입힌 새 사진(JPEG 데이터 주소)을 만든다. 원본 주소는 바꾸지 않는다.
-export async function applyMosaic(src: string, boxes: Box[]): Promise<string> {
+/** 인식 박스는 눈·코·입 위주라 이마와 턱이 잘린다. 가로세로 1.4배로 키워 이마부터 턱까지 덮는다. */
+export const FACE_GROW = 1.4;
+
+function growBox(b: Box, k: number, maxW: number, maxH: number): Box {
+  const w = b.w * k;
+  const h = b.h * k;
+  const x = Math.max(0, b.x - (w - b.w) / 2);
+  const y = Math.max(0, b.y - (h - b.h) / 2);
+  return { x, y, w: Math.min(maxW - x, w), h: Math.min(maxH - y, h) };
+}
+
+export type MaskRegion = { kind: "face" | "text"; box: Box };
+
+// 얼굴은 테두리 없는 타원 블러로, 글자는 모자이크로 가린다. scale은 미리보기처럼 줄인 사진에 그릴 때의 배율이다.
+// 사진을 줄였다 키우는 방식으로 흐리게 해서 ctx.filter(사파리 미지원)를 쓰지 않는다.
+export function maskRegions(canvas: HTMLCanvasElement, regions: MaskRegion[], scale = 1) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  for (const r of regions) {
+    const b = r.box;
+    if (r.kind === "face") {
+      // 타원이 가장자리로 부드럽게 사라질 여백을 더한 영역을 흐리게 만든 뒤, 타원 모양으로 페더 처리해 덮는다.
+      const cx = (b.x + b.w / 2) * scale;
+      const cy = (b.y + b.h / 2) * scale;
+      const rx = (b.w / 2) * scale;
+      const ry = (b.h / 2) * scale;
+      const x = Math.max(0, Math.floor(cx - rx * 1.25));
+      const y = Math.max(0, Math.floor(cy - ry * 1.25));
+      const w = Math.min(canvas.width - x, Math.ceil(rx * 2.5));
+      const h = Math.min(canvas.height - y, Math.ceil(ry * 2.5));
+      if (w <= 2 || h <= 2) continue;
+      const blurred = document.createElement("canvas");
+      blurred.width = w;
+      blurred.height = h;
+      const bctx = blurred.getContext("2d");
+      if (!bctx) continue;
+      // 8칸 정도로 줄였다가 두 단계로 키워 얼굴이 알아볼 수 없고 계단이 안 보이게 한다.
+      const tiny = Math.max(3, Math.round(Math.min(w, h) / 24));
+      const steps = [Math.max(2, Math.round((tiny * w) / Math.min(w, h))), Math.max(2, Math.round((tiny * h) / Math.min(w, h)))];
+      const t1 = document.createElement("canvas");
+      t1.width = steps[0];
+      t1.height = steps[1];
+      t1.getContext("2d")?.drawImage(canvas, x, y, w, h, 0, 0, steps[0], steps[1]);
+      const t2 = document.createElement("canvas");
+      t2.width = steps[0] * 3;
+      t2.height = steps[1] * 3;
+      const c2 = t2.getContext("2d");
+      if (!c2) continue;
+      c2.imageSmoothingQuality = "high";
+      c2.drawImage(t1, 0, 0, t2.width, t2.height);
+      bctx.imageSmoothingQuality = "high";
+      bctx.drawImage(t2, 0, 0, w, h);
+      // 가운데는 완전히 흐리고 가장자리로 갈수록 사라지는 타원 마스크
+      bctx.globalCompositeOperation = "destination-in";
+      bctx.save();
+      bctx.translate(cx - x, cy - y);
+      bctx.scale(rx, ry);
+      const g = bctx.createRadialGradient(0, 0, 0, 0, 0, 1.2);
+      g.addColorStop(0, "rgba(0,0,0,1)");
+      g.addColorStop(0.62, "rgba(0,0,0,1)");
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      bctx.fillStyle = g;
+      bctx.fillRect(-1.3, -1.3, 2.6, 2.6);
+      bctx.restore();
+      ctx.drawImage(blurred, x, y);
+    } else {
+      // 인식된 영역이 살짝 작게 잡히는 일이 있어 가장자리를 조금 넓힌다.
+      const padX = b.w * 0.15;
+      const padY = b.h * 0.15;
+      const x = Math.max(0, Math.floor((b.x - padX) * scale));
+      const y = Math.max(0, Math.floor((b.y - padY) * scale));
+      const w = Math.min(canvas.width - x, Math.ceil((b.w + padX * 2) * scale));
+      const h = Math.min(canvas.height - y, Math.ceil((b.h + padY * 2) * scale));
+      if (w <= 0 || h <= 0) continue;
+      const block = Math.max(6, Math.round(Math.min(w, h) / 6));
+      const sw = Math.max(1, Math.round(w / block));
+      const sh = Math.max(1, Math.round(h / block));
+      const small = document.createElement("canvas");
+      small.width = sw;
+      small.height = sh;
+      small.getContext("2d")?.drawImage(canvas, x, y, w, h, 0, 0, sw, sh);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(small, 0, 0, sw, sh, x, y, w, h);
+      ctx.imageSmoothingEnabled = true;
+    }
+  }
+}
+
+// 지정한 영역들을 가린 새 사진(JPEG 데이터 주소)을 만든다. 원본 주소는 바꾸지 않는다.
+export async function applyMosaic(src: string, regions: MaskRegion[]): Promise<string> {
   const img = await loadImage(src);
   const canvas = document.createElement("canvas");
   canvas.width = img.naturalWidth;
   canvas.height = img.naturalHeight;
   const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("모자이크를 처리하지 못했어요.");
+  if (!ctx) throw new Error("가리기를 처리하지 못했어요.");
   ctx.drawImage(img, 0, 0);
-
-  for (const b of boxes) {
-    // 인식된 영역이 살짝 작게 잡히는 일이 있어 가장자리를 조금 넓힌다.
-    const padX = b.w * 0.15;
-    const padY = b.h * 0.15;
-    const x = Math.max(0, Math.floor(b.x - padX));
-    const y = Math.max(0, Math.floor(b.y - padY));
-    const w = Math.min(canvas.width - x, Math.ceil(b.w + padX * 2));
-    const h = Math.min(canvas.height - y, Math.ceil(b.h + padY * 2));
-    if (w <= 0 || h <= 0) continue;
-    const block = Math.max(8, Math.round(Math.min(w, h) / 6));
-    const sw = Math.max(1, Math.round(w / block));
-    const sh = Math.max(1, Math.round(h / block));
-    const small = document.createElement("canvas");
-    small.width = sw;
-    small.height = sh;
-    small.getContext("2d")?.drawImage(canvas, x, y, w, h, 0, 0, sw, sh);
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(small, 0, 0, sw, sh, x, y, w, h);
-    ctx.imageSmoothingEnabled = true;
-  }
+  maskRegions(canvas, regions);
   return canvas.toDataURL("image/jpeg", 0.92);
 }

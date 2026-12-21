@@ -17,7 +17,7 @@ const LOGO_H = 67 + 8; // 로고 높이 + 위 여백
 const LOGO_GAP = 16; // 로고 아래와 사진 사이에 더 띄우는 간격(사진 크기는 그대로)
 const GAP = 12;
 
-export default function PostScreen({ blob, takenAt, onBack, onPosted }: { blob: Blob; takenAt?: string | null; onBack: () => void; onPosted?: () => void }) {
+export default function PostScreen({ blob, takenAt, edited, onBack, onPosted }: { blob: Blob; takenAt?: string | null; edited?: boolean; onBack: () => void; onPosted?: () => void }) {
   const router = useRouter();
   const { status, user, configured } = useAuth();
   const [caption, setCaption] = useState("");
@@ -91,7 +91,7 @@ export default function PostScreen({ blob, takenAt, onBack, onPosted }: { blob: 
     setBusy(true);
     setError(null);
     try {
-      await createPost(user.id, blob, caption, visibility, takenAt);
+      await createPost(user.id, blob, caption, visibility, takenAt, edited);
     } catch (e) {
       setError(errorMessage(e));
       setBusy(false);

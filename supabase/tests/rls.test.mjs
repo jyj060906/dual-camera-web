@@ -488,6 +488,17 @@ await as(hr, "update friendships set status='accepted' where requester=$1 and ad
   ok("공개 범위: 사진·메모는 여전히 못 바꿈", !!(await as(u, "update posts set caption='x' where id=$1", [id])).error && !!(await as(u, "update posts set image_path=$2 where id=$1", [id, `${u}/w.jpg`])).error);
 }
 
+// ── 편집됨 표시 ──
+{
+  const u = await signup("editowner@id.dual-camera.example");
+  const e1 = (await as(u, "insert into posts (author, image_path, visibility, edited) values ($1,$2,'public',true) returning id", [u, `${u}/e1.jpg`])).rows[0].id;
+  const e0 = (await as(u, "insert into posts (author, image_path, visibility) values ($1,$2,'public') returning id", [u, `${u}/e0.jpg`])).rows[0].id;
+  const flag = async (id) => (await admin.query("select edited from posts where id=$1", [id])).rows[0].edited;
+  ok("편집됨: 올릴 때 표시 가능, 기본은 false", (await flag(e1)) === true && (await flag(e0)) === false);
+  ok("편집됨: 올린 뒤에는 작성자도 못 바꿈", !!(await as(u, "update posts set edited=false where id=$1", [e1])).error && (await flag(e1)) === true);
+  ok("편집됨: 공개 범위는 여전히 바꿈", (await as(u, "update posts set visibility='private' where id=$1", [e1])).count === 1);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 await admin.end();
 await server.stop();
