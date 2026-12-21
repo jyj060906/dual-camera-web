@@ -94,14 +94,16 @@ export async function scanPhoto({ slot, src, onStep }: ScanOptions): Promise<Reg
   return out;
 }
 
-// 지정한 영역들에 모자이크를 입힌 새 사진(JPEG 데이터 주소)을 만든다. 원본 주소는 바꾸지 않는다.
+// 지정한 영역들을 흐리게 가린 새 사진(JPEG 데이터 주소)을 만든다. 원본 주소는 바꾸지 않는다.
+// 검은 칸이나 네모난 픽셀 대신, 영역을 크게 줄였다 부드럽게 키워 뭉개고 가장자리를 서서히 이어 붙여 사진과 자연스럽게 어울리게 한다.
+// (iOS Safari는 canvas의 blur 필터를 쓸 수 없어서 줄였다 키우는 방식으로 흐림을 만든다.)
 export async function applyMosaic(src: string, boxes: Box[]): Promise<string> {
   const img = await loadImage(src);
   const canvas = document.createElement("canvas");
   canvas.width = img.naturalWidth;
   canvas.height = img.naturalHeight;
   const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("모자이크를 처리하지 못했어요.");
+  if (!ctx) throw new Error("흐림 처리를 하지 못했어요.");
   ctx.drawImage(img, 0, 0);
 
   for (const b of boxes) {
@@ -113,16 +115,42 @@ export async function applyMosaic(src: string, boxes: Box[]): Promise<string> {
     const w = Math.min(canvas.width - x, Math.ceil(b.w + padX * 2));
     const h = Math.min(canvas.height - y, Math.ceil(b.h + padY * 2));
     if (w <= 0 || h <= 0) continue;
-    const block = Math.max(8, Math.round(Math.min(w, h) / 6));
-    const sw = Math.max(1, Math.round(w / block));
-    const sh = Math.max(1, Math.round(h / block));
+    // 영역 안쪽을 작게 줄였다가 부드럽게 키우면 글자·얼굴이 알아볼 수 없게 뭉개진다. 영역이 클수록 더 많이 줄인다.
+    const block = Math.max(6, Math.round(Math.min(w, h) / 5));
+    const sw = Math.max(2, Math.round(w / block));
+    const sh = Math.max(2, Math.round(h / block));
     const small = document.createElement("canvas");
     small.width = sw;
     small.height = sh;
-    small.getContext("2d")?.drawImage(canvas, x, y, w, h, 0, 0, sw, sh);
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(small, 0, 0, sw, sh, x, y, w, h);
-    ctx.imageSmoothingEnabled = true;
+    const sctx = small.getContext("2d");
+    if (!sctx) continue;
+    sctx.imageSmoothingQuality = "high";
+    sctx.drawImage(canvas, x, y, w, h, 0, 0, sw, sh);
+
+    // 흐린 조각: 줄인 그림을 부드럽게 다시 키운다.
+    const layer = document.createElement("canvas");
+    layer.width = w;
+    layer.height = h;
+    const lctx = layer.getContext("2d");
+    if (!lctx) continue;
+    lctx.imageSmoothingEnabled = true;
+    lctx.imageSmoothingQuality = "high";
+    lctx.drawImage(small, 0, 0, sw, sh, 0, 0, w, h);
+
+    // 가장자리를 서서히 투명하게: 가장자리 한 칸만 비워 둔 작은 흰 사각형을 키우면 부드러운 마스크가 된다.
+    const mask = document.createElement("canvas");
+    mask.width = sw;
+    mask.height = sh;
+    const mctx = mask.getContext("2d");
+    if (!mctx) continue;
+    mctx.fillStyle = "#fff";
+    mctx.fillRect(1, 1, Math.max(1, sw - 2), Math.max(1, sh - 2));
+    lctx.globalCompositeOperation = "destination-in";
+    lctx.imageSmoothingEnabled = true;
+    lctx.imageSmoothingQuality = "high";
+    lctx.drawImage(mask, 0, 0, sw, sh, 0, 0, w, h);
+
+    ctx.drawImage(layer, x, y);
   }
   return canvas.toDataURL("image/jpeg", 0.92);
 }

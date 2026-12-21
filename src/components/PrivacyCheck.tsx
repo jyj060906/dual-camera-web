@@ -172,7 +172,7 @@ export default function PrivacyCheck({
                 <div
                   key={r.id}
                   aria-hidden
-                  className={`absolute border-2 ${decision[r.id] === "mask" ? "border-foreground bg-foreground/60" : decision[r.id] === "keep" ? "border-white/80" : "border-dashed border-foreground"}`}
+                  className={`absolute border-2 ${decision[r.id] === "mask" ? "rounded-md border-white/70 backdrop-blur-md" : decision[r.id] === "keep" ? "border-white/80" : "border-dashed border-foreground"}`}
                   style={{
                     left: `${(r.box.x / w) * 100}%`,
                     top: `${(r.box.y / h) * 100}%`,
