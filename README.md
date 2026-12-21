@@ -3,7 +3,8 @@
 전·후면 사진을 한 번에 촬영하고, 꾸민 뒤 친구들과 공유하며 소통하는 웹사이트. 친구와 사진으로 대화하거나, 반쪽씩 찍어 한 장을 만들 수도 있습니다.
 
 - 배포 주소: https://dual-camera-web-4a2t.vercel.app
-- 기준 문서: [dual-camera-web-plan.md](dual-camera-web-plan.md) (요구사항), [CLAUDE.md](CLAUDE.md) (작업 규칙)
+- 월별 활동 기록(10월·11월·12월): [ACTIVITY.md](ACTIVITY.md)
+- 기준 문서: [dual-camera-project2-plan.md](dual-camera-project2-plan.md) (요구사항), [CLAUDE.md](CLAUDE.md) (작업 규칙)
 
 ## 1. 목적과 사용자
 
