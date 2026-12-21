@@ -291,6 +291,8 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
   const slot: Slot = photos.big ? "small" : "big";
   // 개인정보 점검: 점검 중인지, 모자이크 전 원본
   const [checking, setChecking] = useState(false);
+  // 각 사진을 어느 카메라로 찍었는지. 개인정보 점검에서 전면 사진(본인)의 얼굴은 제외하는 데 쓴다.
+  const [facings, setFacings] = useState<Record<Slot, Facing>>({ big: "environment", small: "user" });
   const [originals, setOriginals] = useState<Record<Slot, string> | null>(null);
   // AI 색감 매칭 결과: 보정 전·후 사진과 분석 내용. on이 true이면 보정 후 사진을 쓴다.
   const [match, setMatch] = useState<{ report: MatchReport; before: Record<Slot, string>; after: Record<Slot, string>; on: boolean } | null>(null);
@@ -566,6 +568,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
     const url = canvas.toDataURL("image/jpeg", 0.92);
     setPhotos((p) => ({ ...p, [slot]: url }));
     if (slot === "big") setShotAt(new Date().toISOString());
+    setFacings((f) => ({ ...f, [slot]: facing }));
     setRatio((r) => ({ ...r, [slot]: sw / sh }));
     const other: Slot = slot === "big" ? "small" : "big";
     // 다음 사진은 반대쪽 카메라가 기본이다(바꾸려면 전환 버튼).
@@ -629,6 +632,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
   function swap() {
     setMatch(null);
     setPhotos((p) => ({ big: p.small, small: p.big }));
+    setFacings((f) => ({ big: f.small, small: f.big }));
     setAdjust((a) => ({ big: a.small, small: a.big }));
     setFilters((f) => ({ big: f.small, small: f.big }));
     setTextures((t) => ({ big: t.small, small: t.big }));
@@ -1757,6 +1761,7 @@ export default function DualShot({ half, decorate, target }: { half?: HalfCamera
       {bothTaken && !confirmed && checking && (
         <PrivacyCheck
           photos={{ big: photos.big!, small: photos.small! }}
+          facings={facings}
           onDone={(r) => {
             // 흔들린 사진을 다시 찍기로 했으면 촬영으로 돌아간다.
             if (r.retake.length > 0) {
